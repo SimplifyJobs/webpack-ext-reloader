@@ -1,8 +1,8 @@
 import { assert } from 'chai';
 import { SinonSpy, spy } from 'sinon';
-import { Agent } from 'useragent';
 import SignEmitter from '../src/hot-reload/SignEmitter';
 import * as blockProtection from '../src/utils/block-protection';
+import { IBrowserInfo } from '../src/utils/browser';
 import * as logger from '../src/utils/logger';
 
 import {
@@ -16,7 +16,7 @@ import {
 
 describe('SignEmitter', () => {
   let mockedServer: any;
-  let mockedAgent: Partial<Agent>;
+  let mockedBrowser: IBrowserInfo;
   let debounceSpy: SinonSpy;
   let warnSpy: SinonSpy;
   let fastReloadBlockerSpy: SinonSpy;
@@ -25,7 +25,7 @@ describe('SignEmitter', () => {
     mockedServer = {
       clients: [],
     };
-    mockedAgent = { family: 'Chrome', major: '0', minor: '0', patch: '0' };
+    mockedBrowser = { name: 'Chrome', isChromium: true, version: [0, 0, 0] };
     debounceSpy = spy(blockProtection, 'debounceSignal');
     warnSpy = spy(logger, 'warn');
     fastReloadBlockerSpy = spy(blockProtection, 'fastReloadBlocker');
@@ -37,24 +37,23 @@ describe('SignEmitter', () => {
   });
 
   it('Should setup signal debounce as fast reload blocker to avoid extension blocking', () => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const emitter = new SignEmitter(mockedServer, mockedAgent as Agent);
+    new SignEmitter(mockedServer, mockedBrowser);
 
     assert(debounceSpy.calledWith(FAST_RELOAD_DEBOUNCING_FRAME));
     assert(fastReloadBlockerSpy.calledWith(FAST_RELOAD_CALLS, FAST_RELOAD_WAIT));
   });
 
   it(`Should assign new rules if the Chrome/Chromium version is >= ${NEW_FAST_RELOAD_CHROME_VERSION}`, () => {
-    const [major, minor, patch] = NEW_FAST_RELOAD_CHROME_VERSION;
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const emitter = new SignEmitter(mockedServer, {
-      family: 'Chrome',
-      major: `${major}`,
-      minor: `${minor}`,
-      patch: `${patch}`,
-    } as Agent);
+    new SignEmitter(mockedServer, { ...mockedBrowser, version: NEW_FAST_RELOAD_CHROME_VERSION });
 
     assert(debounceSpy.calledWith(NEW_FAST_RELOAD_DEBOUNCING_FRAME));
     assert(fastReloadBlockerSpy.calledWith(NEW_FAST_RELOAD_CALLS, FAST_RELOAD_WAIT));
+  });
+
+  it('Should not throttle browsers that are not built on Chromium', () => {
+    new SignEmitter(mockedServer, { name: 'Firefox', isChromium: false, version: [133, 0, 0] });
+
+    assert(debounceSpy.notCalled);
+    assert(fastReloadBlockerSpy.notCalled);
   });
 });

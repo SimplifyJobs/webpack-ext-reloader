@@ -1,5 +1,4 @@
 import { zip } from 'lodash';
-import { Agent } from 'useragent';
 import { OPEN, Server } from 'ws';
 
 import {
@@ -11,6 +10,7 @@ import {
   NEW_FAST_RELOAD_DEBOUNCING_FRAME,
 } from '../constants/fast-reloading.constants';
 import { debounceSignal, fastReloadBlocker } from '../utils/block-protection';
+import { IBrowserInfo } from '../utils/browser';
 import { signChange } from '../utils/signals';
 
 export default class SignEmitter {
@@ -23,13 +23,10 @@ export default class SignEmitter {
 
   private _server: Server;
 
-  constructor(server: Server, { family, major, minor, patch }: Agent) {
+  constructor(server: Server, { isChromium, version }: IBrowserInfo) {
     this._server = server;
-    if (family === 'Chrome') {
-      const [reloadCalls, reloadDeboucingFrame] = this._satisfies(
-        [parseInt(major, 10), parseInt(minor, 10), parseInt(patch, 10)],
-        NEW_FAST_RELOAD_CHROME_VERSION,
-      )
+    if (isChromium) {
+      const [reloadCalls, reloadDeboucingFrame] = this._satisfies(version, NEW_FAST_RELOAD_CHROME_VERSION)
         ? [NEW_FAST_RELOAD_CALLS, NEW_FAST_RELOAD_DEBOUNCING_FRAME]
         : [FAST_RELOAD_CALLS, FAST_RELOAD_DEBOUNCING_FRAME];
 
@@ -69,7 +66,6 @@ export default class SignEmitter {
   private _satisfies(browserVersion: BrowserVersion, targetVersion: BrowserVersion) {
     const versionPairs: VersionPair[] = zip(browserVersion, targetVersion);
 
-    // eslint-disable-next-line no-restricted-syntax
     for (const [version = 0, target = 0] of versionPairs) {
       if (version !== target) {
         return version > target;

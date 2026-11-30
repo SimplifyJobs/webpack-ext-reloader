@@ -1,5 +1,5 @@
-import { parse } from 'useragent';
 import { Server } from 'ws';
+import { parseBrowser } from '../utils/browser';
 import { info } from '../utils/logger';
 import SignEmitter from './SignEmitter';
 
@@ -14,10 +14,10 @@ export default class HotReloaderServer {
 
   public listen() {
     this._server.on('connection', (ws, msg) => {
-      const userAgent = parse(msg.headers['user-agent']);
-      this._signEmitter = new SignEmitter(this._server, userAgent);
+      const browser = parseBrowser(msg.headers['user-agent']);
+      this._signEmitter = new SignEmitter(this._server, browser);
 
-      ws.on('message', (data: string) => info(`Message from ${userAgent.family}: ${JSON.parse(data).payload}`));
+      ws.on('message', (data) => info(`Message from ${browser.name}: ${JSON.parse(data.toString()).payload}`));
       ws.on('error', () => {
         // NOOP - swallow socket errors due to http://git.io/vbhSN
       });
