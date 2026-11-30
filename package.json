@@ -10,30 +10,17 @@
     "type": "git",
     "url": "git://github.com/SimplifyJobs/webpack-ext-reloader.git"
   },
-  "husky": {
-    "hooks": {
-      "pre-commit": "lint-staged",
-      "pre-push": "npm test"
-    }
-  },
-  "lint-staged": {
-    "*.{js,ts}": [
-      "npm run lint:files",
-      "npm run format:files"
-    ]
-  },
   "scripts": {
     "build": "cross-env NODE_ENV=production webpack",
     "test": "cross-env NODE_ENV=test webpack && mocha dist/tests.js",
-    "analyze": "cross-env NODE_ENV=production webpack --env.analyze",
     "start:dev": "cross-env NODE_ENV=development webpack --watch",
     "start:sample:chrome": "cross-env NODE_ENV=development cross-env TARGET_BROWSER=chrome webpack --config sample/webpack.plugin.js --watch",
     "start:sample:firefox": "cross-env NODE_ENV=development cross-env TARGET_BROWSER=firefox webpack --config sample/webpack.plugin.js --watch",
     "prepublishOnly": "npm run build",
-    "lint": "eslint \"{src,client,typings,specs}/**/*.ts\" --fix --format codeframe",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write \"{src,client,typings,specs}/**/*.ts\"",
-    "lint:files": "eslint --fix --format codeframe",
-    "format:files": "prettier --write"
+    "format:check": "prettier --check \"{src,client,typings,specs}/**/*.ts\""
   },
   "author": "Rubens Pinheiro Gonçalves Cavalcante",
   "license": "MIT",
@@ -50,70 +37,53 @@
     "hot-reload"
   ],
   "dependencies": {
-    "@types/webextension-polyfill": "^0.12.0",
-    "@types/webpack-sources": "^3.2.3",
-    "clean-webpack-plugin": "^4.0.0",
     "colors": "^1.4.0",
-    "cross-env": "^7.0.3",
     "json5": "^2.2.3",
-    "lodash": "^4.17.21",
+    "lodash": "^4.18.1",
     "minimist": "^1.2.8",
-    "useragent": "^2.3.0",
-    "webextension-polyfill": "^0.12.0",
     "webpack-sources": "^3.2.3",
-    "ws": "^8.14.2"
+    "ws": "^8.21.0"
   },
   "peerDependencies": {
     "webpack": "^5.61.0"
   },
   "devDependencies": {
-    "@babel/core": "7.26.0",
-    "@babel/eslint-parser": "7.25.9",
-    "@babel/plugin-proposal-class-properties": "7.18.6",
-    "@babel/plugin-proposal-logical-assignment-operators": "7.20.7",
-    "@babel/plugin-proposal-object-rest-spread": "7.20.7",
-    "@babel/plugin-syntax-dynamic-import": "7.8.3",
-    "@babel/plugin-transform-regenerator": "7.25.9",
-    "@babel/preset-env": "7.26.0",
-    "@types/chai": "4.3.20",
-    "@types/lodash": "4.17.12",
+    "@babel/core": "8.1.4",
+    "@babel/preset-env": "8.1.4",
+    "@eslint/js": "10.0.1",
+    "@types/chai": "5.2.3",
+    "@types/lodash": "4.17.28",
     "@types/minimist": "1.2.5",
-    "@types/mocha": "10.0.9",
-    "@types/sinon": "17.0.3",
-    "@types/useragent": "2.3.4",
-    "@types/ws": "8.5.12",
-    "@typescript-eslint/eslint-plugin": "6.21.0",
-    "@typescript-eslint/parser": "6.21.0",
-    "autoprefixer": "10.4.20",
-    "babel-loader": "9.2.1",
-    "chai": "4.5.0",
-    "copy-webpack-plugin": "11.0.0",
-    "css-loader": "6.11.0",
-    "eslint": "8.57.1",
-    "eslint-config-airbnb": "19.0.4",
-    "eslint-config-prettier": "9.1.0",
-    "eslint-formatter-codeframe": "7.32.1",
-    "eslint-import-resolver-alias": "1.1.2",
-    "eslint-plugin-import": "2.31.0",
-    "eslint-plugin-jsx-a11y": "6.10.1",
-    "eslint-plugin-node": "11.1.0",
-    "eslint-plugin-prettier": "5.2.1",
-    "eslint-plugin-react": "7.37.2",
-    "eslint-plugin-react-hooks": "4.6.2",
-    "husky": "8.0.3",
-    "json-loader": "0.5.7",
-    "lint-staged": "15.2.10",
-    "mini-css-extract-plugin": "2.9.1",
-    "mocha": "10.7.3",
-    "prettier": "3.3.3",
+    "@types/mocha": "10.0.10",
+    "@types/node": "22.20.7",
+    "@types/sinon": "22.0.2",
+    "@types/webextension-polyfill": "0.12.6",
+    "@types/webpack-sources": "3.2.3",
+    "@types/ws": "8.18.2",
+    "babel-loader": "10.1.1",
+    "chai": "6.3.0",
+    "copy-webpack-plugin": "14.0.0",
+    "cross-env": "10.1.0",
+    "css-loader": "7.1.5",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "globals": "17.14.0",
+    "mini-css-extract-plugin": "2.10.2",
+    "mocha": "12.0.3",
+    "prettier": "3.10.1",
     "raw-loader": "4.0.2",
-    "sinon": "17.0.1",
+    "sinon": "22.1.0",
     "source-map-support": "0.5.21",
-    "style-loader": "3.3.4",
-    "ts-loader": "9.5.1",
-    "typescript": "5.6.3",
-    "webpack": "5.95.0",
-    "webpack-bundle-analyzer": "4.10.2",
-    "webpack-cli": "5.1.4"
+    "ts-loader": "9.6.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "webextension-polyfill": "0.12.0",
+    "webpack": "5.113.0",
+    "webpack-cli": "7.3.1"
+  },
+  "overrides": {
+    "mocha": {
+      "minimatch": "^11.0.10"
+    }
   }
 }

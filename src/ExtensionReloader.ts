@@ -33,7 +33,6 @@ export default class ExtensionReloaderImpl extends AbstractPluginReloader implem
   public _whatChanged(chunks: Compilation['chunks'], { background, contentScript, extensionPage }: IEntriesOption) {
     const changedChunks = [] as Chunk[];
 
-    // eslint-disable-next-line no-restricted-syntax
     for (const chunk of chunks) {
       const oldVersion = this._chunkVersions[chunk.name as string];
       this._chunkVersions[chunk.name as string] = chunk.hash;
@@ -42,34 +41,12 @@ export default class ExtensionReloaderImpl extends AbstractPluginReloader implem
       }
     }
 
-    const contentOrBgChanged = changedChunks.some(({ name }) => {
-      let contentChanged = false;
-      const bgChanged = name === background;
+    const matches = (entry: string | string[] | null | undefined, name: Chunk['name']) =>
+      Array.isArray(entry) ? entry.some((script) => script === name) : name === entry;
 
-      if (Array.isArray(contentScript)) {
-        contentChanged = contentScript.some((script) => script === name);
-      } else {
-        contentChanged = name === contentScript;
-      }
+    const contentOrBgChanged = changedChunks.some(({ name }) => name === background || matches(contentScript, name));
 
-      return contentChanged || bgChanged;
-    });
-
-    //
-    const onlyPageChanged =
-      !contentOrBgChanged &&
-      changedChunks.some(({ name }) => {
-        let pageChanged = false;
-
-        if (Array.isArray(extensionPage)) {
-          pageChanged = extensionPage.some((script) => script === name);
-        } else {
-          pageChanged = name === extensionPage;
-        }
-        //
-
-        return pageChanged;
-      });
+    const onlyPageChanged = !contentOrBgChanged && changedChunks.some(({ name }) => matches(extensionPage, name));
 
     return { contentOrBgChanged, onlyPageChanged };
   }

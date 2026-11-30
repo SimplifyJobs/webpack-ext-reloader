@@ -1,27 +1,18 @@
 {
   "compilerOptions": {
+    "strict": false,
     "strictNullChecks": true,
     "allowSyntheticDefaultImports": true,
     "experimentalDecorators": true,
     "target": "es2016",
     "sourceMap": true,
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "nodenext",
     "allowJs": true,
     "outDir": "dist/js",
+    "types": ["node", "mocha"],
     "typeRoots": ["node_modules/@types", "typings"]
   },
-  "presets": [
-    "env",
-    {
-      "modules": false
-    }
-  ],
   "files": ["typings/index.d.ts", "typings/webpack-ext-reloader.d.ts"],
   "include": ["client/**/*", "src/**/*", "specs/**/*", "typings/*.d.ts"],
-  "exclude": ["node_modules", "**/*.spec.ts", "**/*.raw.ts"],
-  "extensions": {
-    ".ts": "TS",
-    ".js": "JS"
-  }
+  "exclude": ["node_modules", "**/*.spec.ts", "**/*.raw.ts"]
 }

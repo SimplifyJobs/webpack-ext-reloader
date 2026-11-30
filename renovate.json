@@ -24,7 +24,6 @@
   "dependencyDashboardTitle": "📁 Dependency Dashboard",
   "dependencyDashboardLabels": ["type: dependencies", "type: maintenance"],
   "labels": ["type: dependencies"],
-  "ignoreDeps": ["husky"],
   "stabilityDays": 3,
   "lockFileMaintenance": { "enabled": true, "automerge": true },
   "packageRules": [

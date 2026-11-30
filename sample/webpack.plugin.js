@@ -1,6 +1,5 @@
 const path = require('path');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
-const { CleanWebpackPlugin } = require('clean-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 const ExtensionReloaderPlugin = require('../dist/webpack-ext-reloader');
 
@@ -20,13 +19,9 @@ module.exports = {
     path: path.resolve(__dirname, 'dist/', targetBrowser),
     filename: '[name].bundle.js',
     libraryTarget: 'umd',
+    clean: true,
   },
   plugins: [
-    new CleanWebpackPlugin({
-      cleanOnceBeforeBuildPatterns: [path.join(process.cwd(), path.resolve(__dirname, 'dist/', targetBrowser))],
-      cleanStaleWebpackAssets: false,
-      verbose: true,
-    }),
     new ExtensionReloaderPlugin({
       entries: {
         contentScript: 'content-script',

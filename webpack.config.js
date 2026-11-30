@@ -1,13 +1,12 @@
 const path = require('path');
 const { BannerPlugin } = require('webpack');
-const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 const pack = require('./package.json');
-const { isDevelopment, isProduction, test } = require('./src/utils/env');
+const { isDevelopment, test } = require('./src/utils/env');
 
 const mode = isDevelopment ? 'development' : 'production';
 const packName = 'webpack-ext-reloader';
 
-module.exports = (env = { analyze: false }) => ({
+module.exports = {
   mode,
   target: 'node',
   entry: test({ tests: './specs/index.ts' }) || {
@@ -22,7 +21,6 @@ module.exports = (env = { analyze: false }) => ({
     libraryTarget: 'umd',
   },
   plugins: [
-    env.analyze && isProduction(new BundleAnalyzerPlugin({ sourceMap: true })),
     new BannerPlugin({
       banner: `/// <reference path="../typings/${packName}.d.ts" />`,
       raw: true,
@@ -35,7 +33,7 @@ module.exports = (env = { analyze: false }) => ({
       entryOnly: true,
       include: `${packName}-cli`,
     }),
-  ].filter((plugin) => !!plugin),
+  ],
   externals: [...Object.keys(pack.dependencies), 'webpack', 'webpack-ext-reloader'],
   resolve: {
     modules: [path.resolve(__dirname, 'src'), 'node_modules'],
@@ -59,15 +57,10 @@ module.exports = (env = { analyze: false }) => ({
         use: ['babel-loader', 'ts-loader'],
       },
       {
-        test: /\.json$/,
-        exclude: /node_modules/,
-        loader: 'json-loader',
-      },
-      {
         test: /\.txt$/,
         exclude: /node_modules/,
         loader: 'raw-loader',
       },
     ],
   },
-});
+};

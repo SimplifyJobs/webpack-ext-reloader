@@ -1,4 +1,4 @@
-import * as minimist from 'minimist';
+import minimist from 'minimist';
 import { install } from 'source-map-support';
 import { log } from 'util';
 import argsParser from './args-parser';
