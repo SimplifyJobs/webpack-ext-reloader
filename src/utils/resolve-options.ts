@@ -2,6 +2,13 @@ import { merge } from 'lodash';
 import { IPluginOptions } from '../../typings/webpack-ext-reloader';
 import defaultOptions from './default-options';
 
+export interface IResolvedOptions {
+  entries: IEntriesOption;
+  port: number;
+  reloadPage: boolean;
+  manifest?: string;
+}
+
 /**
  * Resolves the options of a single plugin instance.
  *
@@ -10,6 +17,6 @@ import defaultOptions from './default-options';
  * options (port, entries, ...) into every instance created afterwards.
  * Merging into a fresh object keeps the defaults untouched.
  */
-export default function resolveOptions(userOptions?: IPluginOptions) {
+export default function resolveOptions(userOptions?: Partial<IPluginOptions>): IResolvedOptions {
   return merge({}, defaultOptions, userOptions);
 }
