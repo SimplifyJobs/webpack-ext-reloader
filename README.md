@@ -135,6 +135,26 @@ plugins: [
 ]
 ```
 
+### TypeScript
+
+The package ships with its own typings, and the plugin class can be imported in whichever style your configuration uses:
+
+```ts
+import ExtensionReloader from 'webpack-ext-reloader';
+// or: import { ExtensionReloader } from 'webpack-ext-reloader';
+// or: import ExtensionReloader = require('webpack-ext-reloader');
+import type { IPluginOptions } from 'webpack-ext-reloader';
+
+const options: IPluginOptions = {
+  manifest: path.resolve(__dirname, 'manifest.json'),
+};
+
+export default {
+  mode: 'development',
+  plugins: [new ExtensionReloader(options)],
+};
+```
+
 ### CLI
 
 If you'd rather skip the plugin setup, you can use the client included with the package. Install the package globally or use `npx`:

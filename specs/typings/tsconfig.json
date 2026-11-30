@@ -1,0 +1,15 @@
+{
+  // Type checks the published typings the way a project using the plugin would.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "module": "nodenext",
+    "target": "es2022",
+    "skipLibCheck": false,
+    "types": ["node"],
+    "paths": {
+      "webpack-ext-reloader": ["../../typings/webpack-ext-reloader.d.ts"]
+    }
+  },
+  "include": ["*.ts", "*.cts", "*.mts"]
+}

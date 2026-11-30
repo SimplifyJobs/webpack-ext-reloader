@@ -28,6 +28,15 @@ module.exports = {
       include: 'webpack-ext-reloader',
     }),
     new BannerPlugin({
+      // Never runs: it only lets Node.js detect the named export when the
+      // bundle is imported from an ES module.
+      banner: '0 && (module.exports = { ExtensionReloader: module });',
+      raw: true,
+      footer: true,
+      entryOnly: true,
+      include: `${packName}.js`,
+    }),
+    new BannerPlugin({
       banner: '#!/usr/bin/env node',
       raw: true,
       entryOnly: true,

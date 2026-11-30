@@ -14,5 +14,5 @@
   },
   "files": ["typings/index.d.ts", "typings/webpack-ext-reloader.d.ts"],
   "include": ["client/**/*", "src/**/*", "specs/**/*", "typings/*.d.ts"],
-  "exclude": ["node_modules", "**/*.spec.ts", "**/*.raw.ts"]
+  "exclude": ["node_modules", "specs/typings", "**/*.spec.ts", "**/*.raw.ts"]
 }
