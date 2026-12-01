@@ -1,0 +1,17 @@
+{
+  // Type checks the tests. They run as they are, on the build in `dist`.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    // The browser tests hand functions over to the page to run.
+    "lib": ["es2023", "dom"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["**/*.mts"]
+}

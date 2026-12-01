@@ -1,0 +1,512 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+import type { Configuration } from 'webpack';
+import { connectContext, ORIGIN, type FakeContext } from './helpers/extension.mts';
+import {
+  configure,
+  copy,
+  createProject,
+  ExtensionReloader,
+  runOnce,
+  watch,
+  type Build,
+  type PluginOptions,
+  type Project,
+} from './helpers/project.mts';
+import { until } from './helpers/wait.mts';
+
+const MANIFEST = JSON.stringify({
+  manifest_version: 3,
+  name: 'fixture',
+  version: '1.0.0',
+  background: { service_worker: 'background.js' },
+  content_scripts: [{ matches: ['<all_urls>'], js: ['content.js'], css: ['content.css'] }],
+});
+
+const FILES = {
+  'manifest.json': MANIFEST,
+  'popup.html': '<script src="popup.js"></script>',
+  'content.css': 'body { color: red; }',
+  '_locales/en/messages.json': '{}',
+  'src/background.js': 'console.log("background");',
+  'src/content.js': 'console.log("content");',
+  'src/popup.js': 'import "./shared.js"; console.log("popup"); import("./lazy.js");',
+  'src/options.js': 'import "./shared.js"; console.log("options");',
+  'src/injected.js': 'console.log("injected");',
+  'src/shared.js': 'console.log("shared");',
+  'src/lazy.js': 'console.log("lazy");',
+};
+
+const ENTRIES = {
+  background: './src/background.js',
+  content: './src/content.js',
+  popup: './src/popup.js',
+  options: './src/options.js',
+  injected: './src/injected.js',
+};
+
+const CLIENT = /client\.js\?entry=/;
+
+describe('ExtensionReloader', () => {
+  let project: Project | undefined;
+  let build: Build | undefined;
+  const contexts: FakeContext[] = [];
+
+  /** Builds the fixture extension in watch mode, with the files of the extension copied to the output. */
+  async function start(
+    options: PluginOptions = { port: 0 },
+    config: Configuration = {},
+    files: Record<string, string> = FILES,
+  ) {
+    project = await createProject(files);
+    const assets = ['manifest.json', 'popup.html', 'content.css', '_locales/en/messages.json'].filter(
+      (file) => file in files,
+    );
+
+    build = await watch(
+      configure(project, {
+        entry: ENTRIES,
+        ...config,
+        plugins: [...assets.map((file) => copy(file)), ...(config.plugins ?? []), new ExtensionReloader(options)],
+      }),
+    );
+
+    return { project, build, port: await build.port() };
+  }
+
+  /** Connects a context that runs the latest build, and waits for the server to know about it. */
+  async function connect(role: 'background' | 'page' = 'background') {
+    const { logs, stats } = build!;
+    const greeted = () => logs.filter(({ message }) => message.startsWith('Connected to')).length;
+    const expected = greeted() + 1;
+    const context = await connectContext(await build!.port(), { role, hash: stats.at(-1)!.hash });
+
+    contexts.push(context);
+    await until(() => greeted() === expected, 'the server to greet the context');
+
+    return context;
+  }
+
+  /** Changes a file and waits for the build that follows. */
+  async function edit(file: string, content: string) {
+    const next = build!.nextBuild();
+    await project!.write(file, content);
+    await next;
+    await build!.idle();
+  }
+
+  const output = (file: string) => project!.read(join('dist', file));
+
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((context) => context.close()));
+    await build?.close();
+    await project?.remove();
+    build = undefined;
+    project = undefined;
+  });
+
+  describe('injecting the client', () => {
+    it('adds it to every entry, ahead of the code of the entry', async () => {
+      await start();
+
+      for (const name of Object.keys(ENTRIES)) {
+        const bundle = await output(`${name}.js`);
+        const client = bundle.indexOf(`__resourceQuery = "?entry=${name}&`);
+        const own = bundle.indexOf(`console.log("${name}")`);
+
+        assert.ok(client > 0, `the client is part of ${name}`);
+        assert.ok(own > client, `the code of ${name} runs after the client`);
+      }
+    });
+
+    it('tells the client where the server is, and what it was asked to do', async () => {
+      const { port } = await start({ port: 0, reloadPage: false, keepAlive: false });
+      const bundle = await output('background.js');
+
+      assert.match(bundle, new RegExp(`entry=background&port=${port}&reloadPage=0&keepAlive=0`));
+    });
+
+    it('only adds it to the entries that were stated, when they are', async () => {
+      await start({ port: 0, entries: { background: 'background', contentScript: 'content', extensionPage: 'popup' } });
+
+      assert.match(await output('background.js'), CLIENT);
+      assert.match(await output('content.js'), CLIENT);
+      assert.match(await output('popup.js'), CLIENT);
+      assert.doesNotMatch(await output('options.js'), CLIENT);
+      assert.doesNotMatch(await output('injected.js'), CLIENT);
+    });
+
+    it('keeps it away from the loaders of the project', async () => {
+      const files = {
+        ...FILES,
+        // Stands for a loader that cannot cope with code that is not the project's.
+        'only-mine.js': `
+          module.exports = function (source) {
+            if (!this.resourcePath.startsWith(this.rootContext)) throw new Error('Not a file of this project: ' + this.resourcePath);
+            return source + '\\n/* through the loader */';
+          };
+        `,
+      };
+      await start({ port: 0 }, { module: { rules: [{ test: /\.js$/, use: './only-mine.js' }] } }, files);
+
+      const bundle = await output('popup.js');
+      assert.deepEqual(build!.stats.at(-1)!.toJson({ all: false, errors: true }).errors, []);
+      assert.match(bundle, CLIENT);
+      assert.match(bundle, /through the loader/, 'the code of the project still goes through it');
+    });
+
+    it('copes with entries given as a function', async () => {
+      await start({ port: 0 }, { entry: () => Promise.resolve(ENTRIES) });
+
+      assert.match(await output('background.js'), CLIENT);
+      assert.match(await output('popup.js'), CLIENT);
+    });
+
+    it('leaves the build alone when webpack is not watching, and lets it finish', async () => {
+      project = await createProject(FILES);
+      const { logs } = await runOnce(
+        configure(project, { entry: ENTRIES, plugins: [new ExtensionReloader({ port: 0 })] }),
+      );
+
+      assert.doesNotMatch(await output('background.js'), CLIENT);
+      assert.ok(!logs.some(({ message }) => message.startsWith('Listening')));
+    });
+
+    it('leaves the build alone outside development mode', async () => {
+      project = await createProject(FILES);
+      build = await watch(
+        configure(project, { mode: 'production', entry: ENTRIES, plugins: [new ExtensionReloader({ port: 0 })] }),
+      );
+
+      assert.doesNotMatch(await output('background.js'), /webpack-ext-reloader/);
+      assert.ok(!build.logs.some(({ message }) => message.startsWith('Listening')));
+    });
+  });
+
+  describe('telling changes apart', () => {
+    it('reloads the extension when the background changes', async () => {
+      await start();
+      const background = await connect();
+
+      await edit('src/background.js', 'console.log("background, edited");');
+
+      await background.next('reload');
+    });
+
+    it('reloads the extension when a content script changes', async () => {
+      await start();
+      const background = await connect();
+
+      await edit('src/content.js', 'console.log("content, edited");');
+
+      await background.next('reload');
+    });
+
+    it('only updates the pages when a page changes', async () => {
+      await start();
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'import "./shared.js"; console.log("popup, edited"); import("./lazy.js");');
+
+      const update = await page.next('update');
+      assert.deepEqual(update.entries, ['popup']);
+      assert.deepEqual(update.assets, []);
+      assert.equal(update.hash, build!.stats.at(-1)!.hash);
+      assert.deepEqual(background.received, [], 'the extension keeps running');
+    });
+
+    it('names every page a shared module is part of', async () => {
+      await start();
+      const page = await connect('page');
+
+      await edit('src/shared.js', 'console.log("shared, edited");');
+
+      assert.deepEqual((await page.next('update')).entries, ['popup', 'options']);
+    });
+
+    it('counts what a page loads on demand as part of it', async () => {
+      await start();
+      const page = await connect('page');
+
+      await edit('src/lazy.js', 'console.log("lazy, edited");');
+
+      assert.deepEqual((await page.next('update')).entries, ['popup']);
+    });
+
+    it('takes an entry the manifest does not mention for a page', async () => {
+      await start();
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/injected.js', 'console.log("injected, edited");');
+
+      assert.deepEqual((await page.next('update')).entries, ['injected']);
+      assert.deepEqual(background.received, []);
+    });
+
+    it('reloads the extension for such an entry once it has been seen running as a content script', async () => {
+      await start();
+      const background = await connect();
+      background.send({ type: 'role', entry: 'injected', role: 'content' });
+      // Sent on the same connection, so handled by the time this one is answered.
+      background.send({ type: 'reloading', tabs: [] });
+      await background.next('reloading-ack');
+
+      await edit('src/injected.js', 'console.log("injected, edited");');
+
+      await background.next('reload');
+    });
+
+    it('reloads the extension when the manifest changes', async () => {
+      await start();
+      const background = await connect();
+
+      await edit('manifest.json', MANIFEST.replace('1.0.0', '1.0.1'));
+
+      await background.next('reload');
+    });
+
+    it('reloads the extension when a translation changes', async () => {
+      await start();
+      const background = await connect();
+
+      await edit('_locales/en/messages.json', '{ "name": { "message": "Fixture" } }');
+
+      await background.next('reload');
+    });
+
+    it('reloads the extension when a style sheet of a content script changes', async () => {
+      await start();
+      const background = await connect();
+
+      await edit('content.css', 'body { color: blue; }');
+
+      await background.next('reload');
+    });
+
+    it('tells the pages about the other files that change', async () => {
+      await start();
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('popup.html', '<script src="popup.js"></script><p>edited</p>');
+
+      const update = await page.next('update');
+      assert.deepEqual(update.entries, []);
+      assert.deepEqual(update.assets, ['popup.html']);
+      assert.deepEqual(background.received, []);
+    });
+
+    it('does not take a file written again with the same content for a change', async () => {
+      // Plugins that generate a file give webpack a new one on every build,
+      // which it then reports as written, changed or not.
+      await start(
+        { port: 0 },
+        { plugins: [copy('manifest.json', { alwaysNew: true }), copy('popup.html', { alwaysNew: true })] },
+      );
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'console.log("popup, edited");');
+
+      const update = await page.next('update');
+      assert.deepEqual(update.assets, [], 'the page did not change');
+      assert.deepEqual(background.received, [], 'and neither did the manifest');
+    });
+
+    it('goes by the stated entries when there are any, and ignores the others', async () => {
+      await start({ port: 0, entries: { background: 'background', contentScript: 'popup', extensionPage: 'content' } });
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/options.js', 'import "./shared.js"; console.log("options, edited");');
+      assert.deepEqual([...background.received, ...page.received], [], 'options is not one of them');
+
+      // Stated as a page, whatever the manifest says.
+      await edit('src/content.js', 'console.log("content, edited");');
+      assert.deepEqual((await page.next('update')).entries, ['content']);
+      assert.deepEqual(background.received, []);
+
+      // Stated as a content script.
+      await edit('src/popup.js', 'console.log("popup, edited");');
+      await background.next('reload');
+    });
+  });
+
+  describe('finding the manifest', () => {
+    const withoutManifest = Object.fromEntries(Object.entries(FILES).filter(([file]) => file !== 'manifest.json'));
+
+    it('reads the one the `manifest` option points to, and rebuilds when it changes', async () => {
+      await start(
+        { port: 0, manifest: 'extension/manifest.json' },
+        {},
+        { ...withoutManifest, 'extension/manifest.json': MANIFEST },
+      );
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'console.log("popup, edited");');
+      await page.next('update');
+      assert.deepEqual(background.received, [], 'the manifest told the popup from the background');
+
+      await edit('extension/manifest.json', MANIFEST.replace('1.0.0', '1.0.1'));
+      await background.next('reload');
+    });
+
+    it('reads the one already in the output directory when the build does not write it', async () => {
+      await start({ port: 0 }, {}, { ...withoutManifest, 'dist/manifest.json': MANIFEST });
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'console.log("popup, edited");');
+
+      await page.next('update');
+      assert.deepEqual(background.received, []);
+    });
+
+    it('does not rebuild forever when the build is what writes the manifest it points to', async () => {
+      await start(
+        { port: 0, manifest: 'dist/manifest.json' },
+        { plugins: [copy('manifest.json', { alwaysNew: true })] },
+      );
+
+      await build!.idle();
+      const builds = build!.stats.length;
+      await build!.idle();
+
+      assert.equal(build!.stats.length, builds);
+      assert.ok(builds <= 2, `the build settled, after ${builds} builds`);
+    });
+
+    it('reloads the extension on every change when there is none, and says how to avoid it', async () => {
+      await start({ port: 0 }, {}, withoutManifest);
+      const background = await connect();
+
+      await edit('src/popup.js', 'console.log("popup, edited");');
+
+      await background.next('reload');
+      assert.equal(build!.logs.filter(({ level }) => level === 'warn').length, 1);
+      assert.match(build!.logs.find(({ level }) => level === 'warn')!.message, /No manifest\.json was found/);
+    });
+
+    it('matches the manifest to files written in a directory of their own', async () => {
+      const manifest = MANIFEST.replace('"background.js"', '"js/background.js"').replace(
+        '"content.js"',
+        '"js/content.js"',
+      );
+      await start({ port: 0 }, { output: { filename: 'js/[name].js' } }, { ...FILES, 'manifest.json': manifest });
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'console.log("popup, edited");');
+      await page.next('update');
+      assert.deepEqual(background.received, []);
+
+      await edit('src/content.js', 'console.log("content, edited");');
+      await background.next('reload');
+    });
+  });
+
+  describe('builds that fail', () => {
+    it('passes the errors on instead of reloading, and picks up where it left once fixed', async () => {
+      await start();
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'import "./missing.js";');
+
+      const { errors } = await page.next('errors');
+      assert.equal(errors.length, 1);
+      assert.match(errors[0]!, /src\/popup\.js/);
+      assert.match(errors[0]!, /Can't resolve '\.\/missing\.js'/);
+      // eslint-disable-next-line no-control-regex
+      assert.doesNotMatch(errors[0]!, /\u001B/, 'without the colours of the terminal');
+      await background.next('errors');
+
+      await edit('src/popup.js', 'console.log("popup, fixed");');
+
+      assert.deepEqual((await page.next('update')).entries, ['popup']);
+      assert.ok(
+        // The broken build may have run more than once.
+        background.received.every(({ type }) => type === 'errors'),
+        'the extension never reloaded',
+      );
+    });
+  });
+
+  describe('several builds at once', () => {
+    it('gives each instance a server of its own', async () => {
+      project = await createProject(FILES);
+      const first = configure(project, {
+        name: 'first',
+        entry: { background: './src/background.js' },
+        plugins: [new ExtensionReloader()],
+      });
+      const second = configure(project, {
+        name: 'second',
+        entry: { popup: './src/popup.js' },
+        output: { path: join(project.dir, 'dist-second') },
+        plugins: [new ExtensionReloader()],
+      });
+
+      build = await watch([first, second] as unknown as Configuration);
+      const pattern = /Listening on ws:\/\/localhost:(\d+)/;
+      await until(
+        () => build!.logs.filter(({ message }) => pattern.test(message)).length === 2,
+        'both servers to listen',
+      );
+
+      const ports = build.logs
+        .filter(({ message }) => pattern.test(message))
+        .map(({ message }) => message.match(pattern)![1]);
+      assert.notEqual(ports[0], ports[1]);
+      assert.match(await output('background.js'), new RegExp(`port=${ports[0]}&`));
+      assert.match(await project.read('dist-second/popup.js'), new RegExp(`port=${ports[1]}&`));
+    });
+  });
+
+  describe('shutting down', () => {
+    it('does not leave the server behind when watching stops while it is starting', async () => {
+      // A port that is free, to know where to look afterwards.
+      const probe = createServer();
+      await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
+      const { port } = probe.address() as AddressInfo;
+      await new Promise<void>((done) => void probe.close(() => done()));
+
+      project = await createProject(FILES);
+      const { default: webpack } = await import('webpack');
+      const compiler = webpack(configure(project, { entry: ENTRIES, plugins: [new ExtensionReloader({ port })] }))!;
+      compiler.hooks.infrastructureLog.tap('test', () => true);
+
+      const watching = compiler.watch({}, () => {})!;
+      await new Promise<void>((done) => watching.close(() => compiler.close(() => done())));
+      await new Promise((done) => setTimeout(done, 200));
+
+      await assert.rejects(fetch(`http://localhost:${port}/`), 'nothing listens there anymore');
+    });
+
+    it('stops the server when webpack stops watching', async () => {
+      const { port } = await start();
+      const background = await connect();
+
+      await build!.close();
+      build = undefined;
+
+      await assert.rejects(fetch(`http://localhost:${port}/`));
+      await background.close();
+      assert.ok(existsSync(join(project!.dir, 'dist/background.js')));
+    });
+  });
+
+  it('refuses connections from pages that are not the extension', async () => {
+    const { port } = await start();
+
+    await assert.rejects(connectContext(port, { origin: 'https://example.com' }));
+    await connectContext(port, { origin: ORIGIN }).then((context) => contexts.push(context));
+  });
+});

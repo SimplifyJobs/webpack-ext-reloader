@@ -1,0 +1,13 @@
+{
+  // Type checks the typings that are published, the way a project using the
+  // plugin would: by importing the package by its name.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "types": ["node"]
+  },
+  "include": ["*.ts", "*.cts", "*.mts"]
+}
