@@ -322,18 +322,22 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
     vm.runInContext('globalThis.self = globalThis;', sandbox);
 
     if (frame) {
-      // The page around a frame can be reloaded from it, unless it is of another origin: nothing of it can be touched then.
+      // The page around a frame can be reloaded from it, unless it is of
+      // another origin: its location can then be got hold of, and nothing of it used.
       sandbox.top = {
-        get location() {
-          if (frame === 'cross-origin')
-            throw new Error('SecurityError: Blocked a frame from accessing a cross-origin frame.');
-          return {
-            reload: () => {
-              context.tabReloaded = true;
-              context.close();
-            },
-          };
-        },
+        location:
+          frame === 'cross-origin'
+            ? {
+                get reload(): never {
+                  throw new Error('SecurityError: Blocked a frame from accessing a cross-origin frame.');
+                },
+              }
+            : {
+                reload: () => {
+                  context.tabReloaded = true;
+                  context.close();
+                },
+              },
       };
     } else {
       vm.runInContext('globalThis.top = globalThis;', sandbox);
