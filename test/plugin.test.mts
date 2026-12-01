@@ -541,6 +541,7 @@ describe('ExtensionReloader', () => {
       assert.doesNotMatch(await output('popup.js'), accepting);
 
       build = await watch(config());
+      assert.equal(build.stats.at(-1)!.hasErrors(), false);
       assert.match(await output('popup.js'), accepting, 'read again, to take updates');
       await build.close();
       build = undefined;
@@ -549,6 +550,7 @@ describe('ExtensionReloader', () => {
       assert.doesNotMatch(await output('popup.js'), accepting, 'and again, to do without');
 
       build = await watch(config());
+      assert.equal(build.stats.at(-1)!.hasErrors(), false);
       assert.match(await output('popup.js'), accepting);
     });
 
