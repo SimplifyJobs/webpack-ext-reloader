@@ -63,3 +63,10 @@ npm run format
 ```
 
 Both are checked on every pull request, along with `npm audit`.
+
+## Releasing
+
+1. Set the `version` in `package.json`, and merge that.
+2. Publish a release on GitHub with a tag of that version, such as `v2.0.0`.
+
+Publishing the release runs the `publish` workflow, which builds the package and publishes it to npm. There is no npm token to keep: npm trusts that workflow of this repository, as set up under **Trusted Publisher** in the settings of the package on npmjs.com. Renaming `publish.yml` or moving the repository takes updating those settings.
