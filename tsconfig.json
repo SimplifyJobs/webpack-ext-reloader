@@ -1,18 +1,12 @@
 {
+  // Everything that runs in Node.js: the plugin, the reload server and the CLI.
+  // The code injected into the extension has its own project in `src/client`.
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "strict": false,
-    "strictNullChecks": true,
-    "allowSyntheticDefaultImports": true,
-    "experimentalDecorators": true,
-    "target": "es2016",
-    "sourceMap": true,
-    "module": "nodenext",
-    "allowJs": true,
-    "outDir": "dist/js",
-    "types": ["node", "mocha"],
-    "typeRoots": ["node_modules/@types", "typings"]
+    "lib": ["es2023"],
+    "types": ["node"],
+    "declaration": true
   },
-  "files": ["typings/index.d.ts", "typings/webpack-ext-reloader.d.ts"],
-  "include": ["client/**/*", "src/**/*", "specs/**/*", "typings/*.d.ts"],
-  "exclude": ["node_modules", "specs/typings", "**/*.spec.ts", "**/*.raw.ts"]
+  "include": ["src"],
+  "exclude": ["src/client"]
 }

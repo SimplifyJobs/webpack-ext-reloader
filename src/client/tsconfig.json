@@ -1,0 +1,13 @@
+{
+  // The code added to the extension. It runs in the browser, and is put
+  // together in a single file by `scripts/bundle-client.mjs` once compiled.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["es2020", "dom"],
+    "types": ["chrome"],
+    "rootDir": "..",
+    "outDir": "../../build"
+  },
+  "include": [".", "../shared"]
+}

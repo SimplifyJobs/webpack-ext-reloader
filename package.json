@@ -1,34 +1,43 @@
 {
   "name": "webpack-ext-reloader",
-  "version": "1.1.13",
+  "version": "2.0.0",
   "private": false,
-  "description": "Watch for file changes and reload WebExtensions on browsers.",
-  "main": "dist/webpack-ext-reloader.js",
-  "bin": "./dist/webpack-ext-reloader-cli.js",
-  "types": "typings/webpack-ext-reloader.d.ts",
+  "description": "Reload WebExtensions as you edit them: a webpack plugin with Manifest V3 support.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": "./dist/cli/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
-    "dist/webpack-ext-reloader.js",
-    "dist/webpack-ext-reloader-cli.js",
-    "typings/webpack-ext-reloader.d.ts"
+    "dist"
   ],
+  "engines": {
+    "node": ">=22"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/SimplifyJobs/webpack-ext-reloader.git"
   },
   "scripts": {
-    "build": "cross-env NODE_ENV=production webpack",
-    "test": "npm run test:unit && npm run test:types && npm run test:package",
-    "test:unit": "cross-env NODE_ENV=test webpack && mocha dist/tests.js",
-    "test:types": "node specs/typings/link.mjs && tsc -p specs/typings",
-    "test:package": "npm run build && node specs/package/published.mjs",
-    "start:dev": "cross-env NODE_ENV=development webpack --watch",
-    "start:sample:chrome": "cross-env NODE_ENV=development cross-env TARGET_BROWSER=chrome webpack --config sample/webpack.plugin.js --watch",
-    "start:sample:firefox": "cross-env NODE_ENV=development cross-env TARGET_BROWSER=firefox webpack --config sample/webpack.plugin.js --watch",
-    "prepublishOnly": "npm run build",
+    "clean": "node scripts/clean.mjs",
+    "build": "npm run clean && tsc -p tsconfig.json && tsc -p src/client/tsconfig.json && node scripts/bundle-client.mjs",
+    "test": "npm run build && npm run test:unit && npm run test:types",
+    "test:unit": "node --test --test-timeout=120000 \"test/**/*.test.mts\"",
+    "test:types": "tsc -p test/types",
+    "test:e2e": "npm run build && node --test --test-timeout=180000 \"test/e2e/*.e2e.mts\"",
+    "typecheck": "tsc -p test/tsconfig.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "format": "prettier --write \"{src,client,typings,specs}/**/*.{ts,cts,mts}\"",
-    "format:check": "prettier --check \"{src,client,typings,specs}/**/*.{ts,cts,mts}\""
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "start:sample": "webpack --config sample/webpack.config.js --watch",
+    "start:sample:firefox": "cross-env TARGET_BROWSER=firefox webpack --config sample/webpack.config.js --watch",
+    "prepublishOnly": "npm run build"
   },
   "author": "Rubens Pinheiro Gonçalves Cavalcante",
   "license": "MIT",
@@ -42,34 +51,23 @@
     "browser",
     "extension",
     "WebExtensions",
-    "hot-reload"
+    "manifest-v3",
+    "hot-reload",
+    "chrome",
+    "firefox"
   ],
   "dependencies": {
-    "colors": "^1.4.0",
     "json5": "^2.2.3",
-    "lodash": "^4.18.1",
-    "minimist": "^1.2.8",
-    "webpack-sources": "^3.2.3",
     "ws": "^8.21.0"
   },
   "peerDependencies": {
     "webpack": "^5.61.0"
   },
   "devDependencies": {
-    "@babel/core": "8.1.4",
-    "@babel/preset-env": "8.1.4",
     "@eslint/js": "10.0.1",
-    "@types/chai": "5.2.3",
-    "@types/lodash": "4.17.28",
-    "@types/minimist": "1.2.5",
-    "@types/mocha": "10.0.10",
+    "@types/chrome": "0.3.9",
     "@types/node": "22.20.7",
-    "@types/sinon": "22.0.2",
-    "@types/webextension-polyfill": "0.12.6",
-    "@types/webpack-sources": "3.2.3",
     "@types/ws": "8.18.2",
-    "babel-loader": "10.1.1",
-    "chai": "6.3.0",
     "copy-webpack-plugin": "14.0.0",
     "cross-env": "10.1.0",
     "css-loader": "7.1.5",
@@ -77,21 +75,11 @@
     "eslint-config-prettier": "10.1.9",
     "globals": "17.14.0",
     "mini-css-extract-plugin": "2.10.2",
-    "mocha": "12.0.3",
     "prettier": "3.10.1",
-    "raw-loader": "4.0.2",
-    "sinon": "22.1.0",
-    "source-map-support": "0.5.21",
-    "ts-loader": "9.6.2",
+    "puppeteer-core": "25.19.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "webextension-polyfill": "0.12.0",
     "webpack": "5.113.0",
     "webpack-cli": "7.3.1"
-  },
-  "overrides": {
-    "mocha": {
-      "minimatch": "^11.0.10"
-    }
   }
 }

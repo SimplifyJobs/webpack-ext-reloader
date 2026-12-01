@@ -2,6 +2,7 @@
 .vscode/
 .bin/
 .tmp/
+build/
 .DS_STORE
 dist/
 

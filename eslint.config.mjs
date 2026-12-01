@@ -5,7 +5,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['dist/', 'sample/dist/']),
+  globalIgnores(['dist/', 'build/', 'sample/dist/']),
 
   js.configs.recommended,
   tseslint.configs.recommended,
@@ -18,15 +18,14 @@ export default defineConfig(
       reportUnusedDisableDirectives: 'error',
     },
     rules: {
-      camelcase: 'warn',
-      'dot-notation': ['error', { allowKeywords: true }],
-      '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-require-imports': ['error', { allowAsImport: true }],
+      eqeqeq: 'error',
+      '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
 
   {
-    // Build and tooling configuration, which runs as CommonJS.
+    // Configuration files, which run as CommonJS.
     files: ['**/*.js'],
     languageOptions: {
       sourceType: 'commonjs',
@@ -37,20 +36,14 @@ export default defineConfig(
   },
 
   {
-    // The client is injected into the extension, so it runs in the browser.
-    files: ['src/middleware/wer-middleware.raw.ts'],
+    // Injected in the extension, so it runs in the browser. Nothing from
+    // Node.js may be used there.
+    files: ['src/client/**/*.ts'],
     languageOptions: {
-      globals: { ...globals.browser, ...globals.serviceworker, ...globals.webextensions },
+      globals: { ...globals.browser, ...globals.webextensions },
     },
     rules: {
-      '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true, allowTernary: true }],
-    },
-  },
-
-  {
-    files: ['specs/**/*.ts'],
-    languageOptions: {
-      globals: globals.mocha,
+      'no-restricted-globals': ['error', 'process', 'Buffer', '__dirname', '__filename', 'require'],
     },
   },
 
@@ -59,6 +52,14 @@ export default defineConfig(
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.browser, ...globals.webextensions },
+    },
+  },
+
+  {
+    // Files written to fail type checking on purpose.
+    files: ['test/types/**'],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
 

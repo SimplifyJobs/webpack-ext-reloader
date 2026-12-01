@@ -97,7 +97,7 @@ module.exports = {
 }
 ```
 
-**Note I**: `entries` and `manifest` are both optional. With `manifest`, the background and the content scripts are read from `manifest.json`, and `entries` is ignored. Extension pages such as the popup or the options page are not found that way: to have them reloaded, use `entries` instead of `manifest`. Without either, the default `entries` values (as shown above) are used.
+**Note I**: Either `entry` or `manifest` is needed. If both are provided, the `entry` will override the information from `manifest.json`. If neither is provided, the default `entry` values (as shown above) are used.
 
 Run your application with Webpack in watch mode:
 
@@ -140,7 +140,6 @@ plugins: [
 The package ships with its own typings, and the plugin class can be imported in whichever style your configuration uses:
 
 ```ts
-import * as path from 'node:path';
 import ExtensionReloader from 'webpack-ext-reloader';
 // or: import { ExtensionReloader } from 'webpack-ext-reloader';
 // or: import ExtensionReloader = require('webpack-ext-reloader');
