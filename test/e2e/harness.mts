@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -45,11 +45,19 @@ export interface Sample {
   close(): Promise<void>;
 }
 
+export interface SampleOptions {
+  /** Leave the background out of the manifest, as an extension made of pages and content scripts has it. */
+  background?: boolean;
+}
+
 /**
  * Builds a copy of the sample extension in watch mode, with the plugin as it
  * is published. A copy, so that editing it does not touch the repository.
  */
-export async function buildSample(options: ConstructorParameters<typeof ExtensionReloader>[0] = {}): Promise<Sample> {
+export async function buildSample(
+  options: ConstructorParameters<typeof ExtensionReloader>[0] = {},
+  { background = true }: SampleOptions = {},
+): Promise<Sample> {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'webpack-ext-reloader-e2e-')));
   const source = join(dir, 'sample');
   const extension = join(dir, 'extension');
@@ -58,6 +66,12 @@ export async function buildSample(options: ConstructorParameters<typeof Extensio
     recursive: true,
     filter: (path) => !path.includes(`${join('sample', 'dist')}`),
   });
+
+  if (!background) {
+    const path = join(source, 'manifest.json');
+    const { background: _, ...manifest } = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+    await writeFile(path, JSON.stringify(manifest, null, 2));
+  }
 
   const base = require('../../sample/webpack.config.js') as Configuration;
   const compiler = webpack({
@@ -209,10 +223,23 @@ export async function loadInChrome(extension: string): Promise<LoadedExtension> 
           developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, done);
         }),
     );
-    await settings.close();
 
-    const worker = await browser.waitForTarget((target) => target.type() === 'service_worker', { timeout: 15_000 });
-    const id = new URL(worker.url()).host;
+    // Asked for rather than read off the service worker: not every extension has one.
+    const id = await settings.evaluate(
+      () =>
+        new Promise<string | undefined>((done) => {
+          type Item = { id: string; location: string };
+          type Extensions = { getExtensionsInfo(options: object, done: (items: Item[]) => void): void };
+          const { developerPrivate } = (globalThis as unknown as { chrome: { developerPrivate: Extensions } }).chrome;
+          developerPrivate.getExtensionsInfo({}, (items) =>
+            done(items.find((item) => item.location === 'UNPACKED')?.id),
+          );
+        }),
+    );
+    if (!id) {
+      throw new Error('Chrome did not load the extension.');
+    }
+    await settings.close();
 
     let stopped = false;
     browser.on('targetdestroyed', (target) => {

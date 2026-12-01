@@ -4,7 +4,7 @@ import { CHANNEL, isExtensionMessage } from '../dist/shared/protocol.js';
 
 describe('isExtensionMessage', () => {
   it('recognises the messages of the reloader', () => {
-    for (const type of ['content', 'wake', 'ping', 'pong']) {
+    for (const type of ['content', 'wake', 'ping', 'reloading', 'pong']) {
       assert.equal(isExtensionMessage({ channel: CHANNEL, type, entry: 'content' }), true, type);
     }
   });

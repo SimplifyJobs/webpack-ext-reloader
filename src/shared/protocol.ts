@@ -49,10 +49,15 @@ export type ExtensionMessage =
   | { channel: typeof CHANNEL; type: 'wake' }
   /** To a tab: is one of our content scripts running there? */
   | { channel: typeof CHANNEL; type: 'ping' }
+  /**
+   * To a tab: the extension is about to reload, and nothing of it will be
+   * there afterwards to reload the tab. Its content script is to do it.
+   */
+  | { channel: typeof CHANNEL; type: 'reloading' }
   /** The reply to any of the above. */
   | { channel: typeof CHANNEL; type: 'pong' };
 
-const EXTENSION_MESSAGE_TYPES: unknown[] = ['content', 'wake', 'ping', 'pong'] satisfies Array<
+const EXTENSION_MESSAGE_TYPES: unknown[] = ['content', 'wake', 'ping', 'reloading', 'pong'] satisfies Array<
   ExtensionMessage['type']
 >;
 

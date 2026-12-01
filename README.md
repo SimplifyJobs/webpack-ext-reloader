@@ -285,6 +285,8 @@ The configuration can be a CommonJS or an ES module, and export an object, a fun
 
 **The extension reloads, but the page still runs the old content script.** That is what `reloadPage: false` does. Tabs the browser has discarded to save memory are not reloaded either.
 
+**The extension has no background, and changes to its content scripts are not picked up.** Nothing of such an extension is running to reload it, unless one of its pages is open: the popup, for instance. Keep one open while you work on the content scripts. It reloads the extension, and in Chrome the tabs then reload by themselves about a second later. Firefox runs the new content scripts in the open tabs as soon as the extension has reloaded.
+
 **"The extension still runs an older build after reloading".** The browser loaded the extension from another directory than the one webpack writes to.
 
 **The console shows `net::ERR_CONNECTION_REFUSED` for `localhost`.** webpack is not running: the extension is looking for the reload server, less and less often, and reconnects when it is back. These lines only show in the developer tools, not among the errors of the extension.

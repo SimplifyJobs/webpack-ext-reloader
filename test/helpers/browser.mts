@@ -45,8 +45,14 @@ export interface FakeExtension {
   tab(id: number, url?: string): FakeContext;
   /** A tab without any content script. */
   emptyTab(id: number): void;
-  /** What happens to the contexts of an extension when it reloads. */
+  /**
+   * What happens to the contexts of an extension when it reloads: the ones
+   * on its own origin are gone. Chrome leaves the content scripts running in
+   * their tab, cut off from the extension, and Firefox ends them with it.
+   */
   shutdown(): void;
+  /** Stops everything, at the end of a test. */
+  close(): void;
 }
 
 export interface ExtensionOptions {
@@ -65,6 +71,8 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
   const tabListeners = new Map<number, Listener[]>();
   const tabIds = new Set<number>();
   const contexts = new Set<FakeContext>();
+  /** The content script world of each tab, and what cuts it off from the extension. */
+  const contentScripts = new Map<number, { context: FakeContext; cutOff(): void }>();
 
   const extension: FakeExtension = {
     id,
@@ -80,6 +88,12 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
     },
     emptyTab: (tabId) => void tabIds.add(tabId),
     shutdown() {
+      for (const context of [...contexts]) {
+        if (context.kind !== 'content' || promises) context.close();
+      }
+      for (const { cutOff } of contentScripts.values()) cutOff();
+    },
+    close() {
       for (const context of [...contexts]) context.close();
     },
   };
@@ -140,7 +154,10 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
         closed = true;
         contexts.delete(context);
         extensionListeners.delete(context);
-        if (tabId !== undefined) tabListeners.delete(tabId);
+        if (tabId !== undefined && contentScripts.get(tabId)?.context === context) {
+          tabListeners.delete(tabId);
+          contentScripts.delete(tabId);
+        }
         for (const timer of timers) clearTimeout(timer);
         for (const socket of sockets) socket.close();
       },
@@ -149,6 +166,14 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
 
     if (kind === 'content') {
       tabListeners.set(tabId!, listeners);
+      contentScripts.set(tabId!, {
+        context,
+        cutOff() {
+          cutOff = true;
+          runtime.id = undefined;
+          tabListeners.delete(tabId!);
+        },
+      });
     } else {
       extensionListeners.set(context, listeners);
     }
@@ -170,6 +195,8 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
     };
 
     const noReceiver = 'Could not establish connection. Receiving end does not exist.';
+    /** Whether the extension the context belongs to has reloaded since, which only a content script outlives. */
+    let cutOff = false;
 
     const runtime: Record<string, unknown> & { lastError?: { message: string } } = {
       id,
@@ -183,6 +210,7 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
       },
       onMessage: { addListener: (listener: Listener) => void listeners.push(listener) },
       sendMessage(message: unknown, callback?: Callback) {
+        if (cutOff) throw new Error('Extension context invalidated.');
         // Goes to every context on the extension's origin but the sender.
         const targets = [...extensionListeners].filter(([target]) => target !== context).flatMap(([, list]) => list);
 
@@ -207,6 +235,8 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
         ),
       reload: (tab: number, callback?: Callback) => {
         extension.reloadedTabs.push(tab);
+        // Whatever was running in the tab is gone.
+        contentScripts.get(tab)?.context.close();
         return settle(Promise.resolve({}), callback);
       },
     };
@@ -234,6 +264,8 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
         href: location.href,
         reload: () => {
           context.reloaded = true;
+          // A page of the extension is left as it is, for the tests to look at.
+          if (kind === 'content') context.close();
         },
       },
       console: {

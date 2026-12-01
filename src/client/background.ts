@@ -32,7 +32,8 @@ export function startBackground(config: ClientConfig, currentHash: () => string)
     onMessage,
   });
 
-  const reloader = createReloader(connection.send, config.reloadPage);
+  // The background is what starts by itself once the extension has reloaded.
+  const reloader = createReloader(connection.send, { reloadPage: config.reloadPage, restarts: true });
 
   const report = (entry: string, role: EntryRole) => {
     if (roles.get(entry) !== role) {

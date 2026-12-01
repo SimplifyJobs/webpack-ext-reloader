@@ -157,6 +157,30 @@ describe('in Google Chrome', { skip: chrome ? false : 'Google Chrome is not inst
     });
   });
 
+  // Nothing of such an extension starts by itself once it has reloaded: a
+  // page of it has to be open for it to reload at all, and closes with it.
+  describe('an extension without a background', () => {
+    it('reloads the tabs running a content script when a page of the extension reloaded it', async () => {
+      const sample = await buildSample({}, { background: false });
+      const loaded = await loadInChrome(sample.extension);
+
+      try {
+        const tab = await loaded.openSite();
+        await shows(tab, BADGE, 'webpack-ext-reloader sample');
+        await loaded.openPage('popup.html');
+        await until(() => sample.count('Connected to Chrome (page)') === 1, 'the popup to connect');
+
+        await sample.edit('content-script.js', "'webpack-ext-reloader sample'", "'edited without a background'");
+
+        await until(() => sample.count('Reloading the extension in Chrome') === 1, 'the popup to reload the extension');
+        await shows(tab, BADGE, 'edited without a background');
+      } finally {
+        await loaded.close();
+        await sample.close();
+      }
+    });
+  });
+
   // Chrome stops a service worker that has been idle for 30 seconds, which
   // is what used to cut the extension off from the reload server.
   describe('leaving the service worker idle', () => {

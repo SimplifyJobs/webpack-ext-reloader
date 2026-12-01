@@ -82,7 +82,8 @@ export function startPage(config: ClientConfig, currentHash: () => string, hot: 
     onMessage,
   });
 
-  const reloader = createReloader(connection.send, config.reloadPage);
+  const { background } = (api?.runtime.getManifest() ?? {}) as { background?: unknown };
+  const reloader = createReloader(connection.send, { reloadPage: config.reloadPage, restarts: Boolean(background) });
 
   /** Applies a build in place when the page can, and reloads it otherwise. */
   const update = (hash: string) => {

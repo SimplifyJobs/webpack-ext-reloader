@@ -1,5 +1,6 @@
 import { CHANNEL, isExtensionMessage, type ClientMessage, type ExtensionMessage } from '../shared/protocol';
 import { api, delay, invoke } from './api';
+import { isFirefox } from './firefox';
 import { log } from './log';
 
 /** How long a tab is given to tell it runs one of our content scripts. */
@@ -31,6 +32,26 @@ async function findContentScriptTabs(): Promise<number[]> {
   return ids.filter((id) => id !== undefined);
 }
 
+/** Has the content scripts of some tabs reload their tab themselves, once the extension has reloaded. */
+async function leaveTabsToThemselves(tabs: number[]): Promise<void> {
+  const reloading: ExtensionMessage = { channel: CHANNEL, type: 'reloading' };
+
+  await Promise.all(
+    tabs.map((id) => Promise.race([invoke<unknown>(api?.tabs, 'sendMessage', id, reloading), delay(PING_TIMEOUT)])),
+  );
+}
+
+export interface ReloaderOptions {
+  /** Whether to reload the tabs running a content script. */
+  reloadPage: boolean;
+  /**
+   * Whether something of the extension starts by itself once it has
+   * reloaded, to reload those tabs then. That is its background: an
+   * extension made of pages and content scripts has nothing of the kind.
+   */
+  restarts: boolean;
+}
+
 export interface Reloader {
   /** Reloads the extension. */
   reload(): Promise<void>;
@@ -46,8 +67,17 @@ export interface Reloader {
  * reloaded. Reloading those tabs right away would race the extension coming
  * back, so the list is handed to the server instead, which gives it back to
  * the extension once it has restarted.
+ *
+ * An extension without a background does not restart: its pages close when
+ * it reloads, and nothing would ever claim the list. Its content scripts,
+ * which outlive it, are then asked to reload their own tab. Not in Firefox,
+ * which has no need for it: it runs the new content scripts in the tabs
+ * that are open when the extension starts.
  */
-export function createReloader(send: (message: ClientMessage) => void, reloadPage: boolean): Reloader {
+export function createReloader(
+  send: (message: ClientMessage) => void,
+  { reloadPage, restarts }: ReloaderOptions,
+): Reloader {
   let acknowledged: (() => void) | undefined;
   let reloading = false;
   let askedAgain = false;
@@ -67,7 +97,12 @@ export function createReloader(send: (message: ClientMessage) => void, reloadPag
         acknowledged = resolve;
       });
 
-      send({ type: 'reloading', tabs });
+      const onTheirOwn = !restarts && !isFirefox();
+
+      send({ type: 'reloading', tabs: onTheirOwn ? [] : tabs });
+      if (onTheirOwn) {
+        await leaveTabsToThemselves(tabs);
+      }
       await Promise.race([acknowledgement, delay(ACKNOWLEDGEMENT_TIMEOUT)]);
 
       log.info('Reloading the extension');

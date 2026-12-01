@@ -61,12 +61,16 @@ describe('the client, running in the extension', () => {
   let build: Build | undefined;
   let extension: FakeExtension | undefined;
 
-  async function start(options: PluginOptions = { port: 0 }, files: Record<string, string> = FILES) {
-    project = await createProject(files);
+  async function start(
+    options: PluginOptions = { port: 0 },
+    files: Record<string, string> = FILES,
+    manifest: object = MANIFEST,
+  ) {
+    project = await createProject({ ...files, 'manifest.json': JSON.stringify(manifest) });
     build = await watch(
       configure(project, { entry: ENTRIES, plugins: [copy('manifest.json'), new ExtensionReloader(options)] }),
     );
-    extension = createExtension({ manifest: MANIFEST });
+    extension = createExtension({ manifest });
 
     return { extension, build, project };
   }
@@ -100,7 +104,7 @@ describe('the client, running in the extension', () => {
     context.console.filter((entry) => !level || entry.level === level).map(({ message }) => message);
 
   afterEach(async () => {
-    extension?.shutdown();
+    extension?.close();
     await build?.close();
     await project?.remove();
     extension = undefined;
@@ -355,6 +359,54 @@ describe('the client, running in the extension', () => {
       await edit('src/content.js', 'console.log("content, edited");');
 
       await until(() => extension!.reloads === 1, 'the extension to reload');
+    });
+
+    describe('when the extension has no background', () => {
+      // Nothing of such an extension starts by itself once it has reloaded,
+      // to reload the tabs that still run the content scripts it had before.
+      const { background: _, ...withoutBackground } = MANIFEST;
+
+      it('has the tabs running a content script reload themselves, once the extension has reloaded', async () => {
+        await start({ port: 0 }, FILES, withoutBackground);
+        await loadConnected(extension!.page('/popup.html'), 'popup');
+        const tab = await load(extension!.tab(1), 'content');
+        extension!.emptyTab(2);
+
+        await edit('src/content.js', 'console.log("content, edited");');
+        await until(() => extension!.reloads === 1, 'the popup to reload the extension');
+        assert.equal(tab.reloaded, false, 'not before the extension has: the tab would get the same content script');
+
+        // The browser goes through with it, which closes the popup.
+        extension!.shutdown();
+
+        await until(() => tab.reloaded, 'the tab to reload itself');
+        assert.deepEqual(extension!.reloadedTabs, [], 'nothing was left to reload it from the outside');
+      });
+
+      it('leaves the tabs alone when the browser did not reload the extension after all', async () => {
+        await start({ port: 0 }, FILES, withoutBackground);
+        await loadConnected(extension!.page('/popup.html'), 'popup');
+        const tab = await load(extension!.tab(1), 'content');
+
+        await edit('src/content.js', 'console.log("content, edited");');
+        await until(() => extension!.reloads === 1, 'the popup to ask for the extension to reload');
+        await sleep(1_500);
+
+        assert.equal(tab.reloaded, false);
+      });
+
+      it('leaves the tabs alone when asked to', async () => {
+        await start({ port: 0, reloadPage: false }, FILES, withoutBackground);
+        await loadConnected(extension!.page('/popup.html'), 'popup');
+        const tab = await load(extension!.tab(1), 'content');
+
+        await edit('src/content.js', 'console.log("content, edited");');
+        await until(() => extension!.reloads === 1, 'the popup to reload the extension');
+        extension!.shutdown();
+        await sleep(1_500);
+
+        assert.equal(tab.reloaded, false);
+      });
     });
 
     it('reloads once when it was loaded from an older build, and then stops', async () => {

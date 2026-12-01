@@ -6,6 +6,11 @@ interface Manifest {
   content_security_policy?: string | { extension_pages?: string };
 }
 
+/** Only Firefox has this method, which is how it is told apart. */
+export function isFirefox(): boolean {
+  return typeof (api?.runtime as { getBrowserInfo?: unknown } | undefined)?.getBrowserInfo === 'function';
+}
+
 /**
  * Firefox gives Manifest V3 extensions a default content security policy
  * that contains `upgrade-insecure-requests`. It turns the connection to the
@@ -14,14 +19,11 @@ interface Manifest {
  * other symptom is that nothing reloads.
  */
 export function warnAboutUpgradedConnections(): void {
-  const runtime = api?.runtime as (typeof chrome.runtime & { getBrowserInfo?: unknown }) | undefined;
-
-  // Only Firefox has this method.
-  if (typeof runtime?.getBrowserInfo !== 'function') {
+  if (!api || !isFirefox()) {
     return;
   }
 
-  const { manifest_version: version, content_security_policy: policy } = runtime.getManifest() as Manifest;
+  const { manifest_version: version, content_security_policy: policy } = api.runtime.getManifest() as Manifest;
   const pages = typeof policy === 'object' ? policy.extension_pages : undefined;
 
   if (version === 3 && (pages === undefined || pages.includes('upgrade-insecure-requests'))) {
