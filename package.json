@@ -5,7 +5,9 @@
   "description": "Reload WebExtensions as you edit them: a webpack plugin with Manifest V3 support.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "bin": "./dist/cli/index.js",
+  "bin": {
+    "webpack-ext-reloader": "dist/cli/index.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
