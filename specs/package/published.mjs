@@ -7,6 +7,7 @@
  *   by, from CommonJS and from a native ES module. The named export only
  *   reaches ES modules through a hint appended to the bundle when it is
  *   built, see `webpack.config.js`.
+ * - that the command it installs runs.
  *
  * Run it after building.
  */
@@ -48,5 +49,10 @@ const imported = await import(new URL(manifest.main, root));
 
 assert.equal(imported.default, required, 'the default import is the plugin class');
 assert.equal(imported.ExtensionReloader, required, 'the named import is the plugin class');
+
+// The command the package installs, which is a bundle of its own.
+const help = execFileSync(process.execPath, [fileURLToPath(new URL(manifest.bin, root)), '--help'], { encoding: 'utf8' });
+
+assert.match(help, /Usage:/, 'the command prints its usage');
 
 console.log('The published package exposes the plugin as expected.');
