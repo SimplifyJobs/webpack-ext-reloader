@@ -396,6 +396,35 @@ function keepPublicPathFromThrowing(compiler: Compiler): void {
 }
 
 /**
+ * Turns Hot Module Replacement on when webpack starts watching, and not
+ * before: a build that does not watch has no use for it, and is left as it
+ * would be without the plugin.
+ */
+function enableHotModuleReplacement(compiler: Compiler): void {
+  const { HotModuleReplacementPlugin } = compiler.webpack;
+  // HotModuleReplacementPlugin asks for this unless the configuration says
+  // otherwise, which can only be told now: webpack fills the defaults in next.
+  const strictErrorHandlingUnset = compiler.options.output.strictModuleErrorHandling === undefined;
+  let enabled = false;
+
+  compiler.hooks.watchRun.tap(PLUGIN_NAME, () => {
+    if (enabled) {
+      return;
+    }
+    enabled = true;
+
+    // Applying it twice makes webpack fail, and the configuration may have it already.
+    if (!compiler.options.plugins.some((plugin) => plugin instanceof HotModuleReplacementPlugin)) {
+      if (strictErrorHandlingUnset) {
+        compiler.options.output.strictModuleErrorHandling = true;
+      }
+      new HotModuleReplacementPlugin().apply(compiler);
+    }
+    keepPublicPathFromThrowing(compiler);
+  });
+}
+
+/**
  * Reloads a WebExtension as it is rebuilt.
  *
  * The plugin only does something when webpack runs in `development` mode and
@@ -418,13 +447,7 @@ class ExtensionReloader {
     }
 
     if (this.options.hmr) {
-      const { HotModuleReplacementPlugin } = compiler.webpack;
-
-      // Applying it twice makes webpack fail, and the configuration may have it already.
-      if (!compiler.options.plugins.some((plugin) => plugin instanceof HotModuleReplacementPlugin)) {
-        new HotModuleReplacementPlugin().apply(compiler);
-      }
-      keepPublicPathFromThrowing(compiler);
+      enableHotModuleReplacement(compiler);
     }
 
     new Session(compiler, this.options, logger);

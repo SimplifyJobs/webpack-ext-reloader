@@ -391,6 +391,9 @@ describe('ExtensionReloader', () => {
 
   describe('style sheets', () => {
     const MiniCssExtractPlugin = require('mini-css-extract-plugin');
+    // webpack learnt to handle CSS by itself along the way, behind `experiments.css`.
+    const [, minor = 0] = (require('webpack/package.json') as { version: string }).version.split('.').map(Number);
+    const nativeCss = minor >= 90;
     const withStyles: Configuration = {
       module: { rules: [{ test: /\.css$/, use: [MiniCssExtractPlugin.loader, 'css-loader'] }] },
       // The project is in a temporary directory, without dependencies of its own.
@@ -426,6 +429,54 @@ describe('ExtensionReloader', () => {
       assert.equal(update.stylesOnly, true);
     });
 
+    it('are not all that changed when they are named after their content', async () => {
+      // Once changed, such a style sheet is a new file, and the page has to be told where it is.
+      await start(
+        { port: 0 },
+        { ...withStyles, plugins: [new MiniCssExtractPlugin({ chunkFilename: '[id].[contenthash].css' })] },
+        {
+          ...files,
+          'src/popup.js': 'import "./popup.css"; import("./lazy.js");',
+          'src/lazy.js': 'import "./lazy.css";',
+          'src/lazy.css': 'p { color: red; }',
+        },
+      );
+      const page = await connect('page');
+
+      await edit('src/lazy.css', 'p { color: blue; }');
+      assert.equal((await page.next('update')).stylesOnly, false);
+
+      // The one of the entry keeps its name, so the page can load it again.
+      await edit('src/popup.css', 'body { color: blue; }');
+      assert.equal((await page.next('update')).stylesOnly, true);
+    });
+
+    it(
+      'are not all that changed when scripts get class names from them',
+      { skip: !nativeCss && 'needs the CSS support of a more recent webpack' },
+      async () => {
+        // CSS Modules, here as webpack handles them itself.
+        await start(
+          { port: 0 },
+          { experiments: { css: true } },
+          {
+            ...FILES,
+            'src/popup.js':
+              'import "./plain.css"; import * as styles from "./named.module.css"; console.log(styles.title);',
+            'src/plain.css': 'body { color: red; }',
+            'src/named.module.css': '.title { color: red; }',
+          },
+        );
+        const page = await connect('page');
+
+        await edit('src/named.module.css', '.heading { color: red; }');
+        assert.equal((await page.next('update')).stylesOnly, false);
+
+        await edit('src/plain.css', 'body { color: blue; }');
+        assert.equal((await page.next('update')).stylesOnly, true);
+      },
+    );
+
     it('are not all that changed when code changed too', async () => {
       await start({ port: 0 }, withStyles, files);
       const page = await connect('page');
@@ -443,6 +494,13 @@ describe('ExtensionReloader', () => {
 
     it('is left off unless asked for', async () => {
       await start();
+
+      assert.ok(!(await output('popup.js')).includes(HMR_RUNTIME));
+    });
+
+    it('is left off in a build that does not watch, whatever the option says', async () => {
+      project = await createProject(FILES);
+      await runOnce(configure(project, { entry: ENTRIES, plugins: [new ExtensionReloader({ port: 0, hmr: true })] }));
 
       assert.ok(!(await output('popup.js')).includes(HMR_RUNTIME));
     });

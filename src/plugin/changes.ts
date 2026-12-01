@@ -15,6 +15,8 @@ export interface EntrySnapshot {
   modules: Map<string, string>;
   /** The modules that are style sheets, among the ones above. */
   styles: Set<string>;
+  /** The style sheets the entry is written to, the ones it loads on demand included. */
+  styleSheets: string[];
   files: string[];
 }
 
@@ -27,8 +29,14 @@ export interface ChangedEntry {
 /** The type webpack gives the modules of its own runtime. */
 const RUNTIME_MODULE = 'runtime';
 
-/** Style sheets that end up in a file of their own, whether webpack or mini-css-extract-plugin handles them. */
-const isStyleModule = (module: Module) => module.type.startsWith('css');
+/**
+ * Style sheets that end up in a file of their own, whether webpack or
+ * mini-css-extract-plugin handles them, and that are nothing more than that.
+ * A CSS module also gives its class names to the scripts importing it, which
+ * makes a change to it a change to the code: webpack says so by generating
+ * JavaScript for it too.
+ */
+const isStyleModule = (module: Module) => module.type.startsWith('css') && !module.getSourceTypes().has('javascript');
 const STYLE_SHEET = /\.css$/;
 
 /** Files webpack writes that are never loaded by the extension as such. */
@@ -54,6 +62,7 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
   for (const [name, entrypoint] of compilation.entrypoints) {
     const modules = new Map<string, string>();
     const styles = new Set<string>();
+    const styleSheets = new Set<string>();
     const visited = new Set<ChunkGroup>();
 
     // Includes what the entry only loads on demand: it is its code too.
@@ -64,6 +73,9 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
       visited.add(group);
 
       for (const chunk of group.chunks) {
+        for (const file of chunk.files) {
+          if (isStyleSheet(file)) styleSheets.add(file);
+        }
         for (const module of compilation.chunkGraph.getChunkModulesIterable(chunk)) {
           // The runtime is where the hash of the build ends up, see above.
           if (module.type !== RUNTIME_MODULE) {
@@ -78,7 +90,12 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
     };
     visit(entrypoint);
 
-    entries.set(name, { modules, styles, files: entrypoint.getFiles().filter((file) => !IGNORED_ASSET.test(file)) });
+    entries.set(name, {
+      modules,
+      styles,
+      styleSheets: [...styleSheets].sort(),
+      files: entrypoint.getFiles().filter((file) => !IGNORED_ASSET.test(file)),
+    });
   }
 
   return entries;
@@ -158,7 +175,11 @@ export function changedEntries(previous: Snapshot, next: Snapshot): ChangedEntry
     const differing = differingModules(before.modules, entry.modules);
     if (differing.length > 0) {
       const isStyle = (identifier: string) => entry.styles.has(identifier) || before.styles.has(identifier);
-      changed.push({ name, stylesOnly: differing.every(isStyle) });
+      // A style sheet named after its content is a new file once it changes.
+      // The page has to be told where it is, which is the job of a script.
+      const sameStyleSheets = before.styleSheets.join('\n') === entry.styleSheets.join('\n');
+
+      changed.push({ name, stylesOnly: sameStyleSheets && differing.every(isStyle) });
     }
   }
   for (const name of previous.entries.keys()) {
@@ -179,4 +200,6 @@ export function changedAssets(previous: Snapshot, next: Snapshot): string[] {
   return changed;
 }
 
-export const isStyleSheet = (file: string) => STYLE_SHEET.test(file);
+export function isStyleSheet(file: string): boolean {
+  return STYLE_SHEET.test(file);
+}

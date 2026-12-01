@@ -14,6 +14,8 @@ function snapshot(entries: Record<string, Record<string, string>>, assets: Recor
         {
           modules: new Map(Object.entries(modules)),
           styles: new Set(Object.keys(modules).filter((module) => module.endsWith('.css'))),
+          // Named after the entry, whatever is in them.
+          styleSheets: Object.keys(modules).some((module) => module.endsWith('.css')) ? [`${name}.css`] : [],
           files: [`${name}.js`],
         },
       ]),
