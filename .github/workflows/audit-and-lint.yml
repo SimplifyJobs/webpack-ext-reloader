@@ -16,7 +16,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "24.x"
+          node-version: '24.x'
           cache: npm
 
       - name: Install dependencies
@@ -30,3 +30,6 @@ jobs:
 
       - name: Check the formatting
         run: npm run format:check
+
+      - name: Type check the tests
+        run: npm run build && npm run typecheck

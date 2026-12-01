@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { sleep, until } from '../helpers/wait.mts';
+import { buildSample, findChrome, loadInChrome, shows, textOf, type LoadedExtension, type Sample } from './harness.mts';
+
+/**
+ * Loads the sample extension in Google Chrome, edits its files, and checks
+ * what the browser ends up running. This is the only place where the
+ * behaviour of a real Manifest V3 service worker is exercised.
+ */
+
+const BADGE = '.wer-sample-badge';
+const chrome = await findChrome();
+
+if (!chrome && process.env.CI) {
+  throw new Error('Google Chrome is required to run these tests.');
+}
+
+describe('in Google Chrome', { skip: chrome ? false : 'Google Chrome is not installed', concurrency: true }, () => {
+  // One after the other: they share a browser, and each expects to be the only one editing.
+  describe('editing the extension', { concurrency: false }, () => {
+    let sample: Sample;
+    let loaded: LoadedExtension;
+
+    before(async () => {
+      sample = await buildSample();
+      loaded = await loadInChrome(sample.extension);
+      await until(() => sample.count('Connected to Chrome (background)') === 1, 'the service worker to connect');
+    });
+
+    after(async () => {
+      await loaded?.close();
+      await sample?.close();
+    });
+
+    it('reloads the extension, then the tabs running its content script, when the content script changes', async () => {
+      const tab = await loaded.openSite();
+      await shows(tab, BADGE, 'webpack-ext-reloader sample');
+
+      await sample.edit('content-script.js', "'webpack-ext-reloader sample'", "'edited content script'");
+
+      await shows(tab, BADGE, 'edited content script');
+      assert.equal(sample.count('Reloading the extension in Chrome'), 1);
+      await tab.close();
+    });
+
+    it('only reloads the page when a page of the extension changes', async () => {
+      const popup = await loaded.openPage('popup.html');
+      await shows(popup, '#title', 'Hello from the popup');
+      // The popup asks the background, through the messaging of the extension itself.
+      await shows(popup, '#greeting', 'Hello from the background');
+      const reloads = sample.count('Reloading the extension');
+      const connections = sample.count('Connected to Chrome (background)');
+
+      await sample.edit('popup.js', 'Hello from the popup', 'Hello from the edited popup');
+
+      await shows(popup, '#title', 'Hello from the edited popup');
+      assert.equal(sample.count('Reloading the extension'), reloads, 'the extension kept running');
+      assert.equal(sample.count('Connected to Chrome (background)'), connections, 'and so did its service worker');
+      await popup.close();
+    });
+
+    it('updates a page when its style sheet changes', async () => {
+      const popup = await loaded.openPage('popup.html');
+      const colour = () =>
+        popup.evaluate(() => getComputedStyle(document.querySelector('h1')!).color).catch(() => null);
+      await until(async () => (await colour()) !== null, 'the popup to load');
+      const before = await colour();
+
+      await sample.edit('popup.css', 'color: #1d78c1;\n}\n\nbutton', 'color: rgb(200, 30, 30);\n}\n\nbutton');
+
+      assert.notEqual(before, 'rgb(200, 30, 30)');
+      await until(async () => (await colour()) === 'rgb(200, 30, 30)', 'the new colour to apply');
+      await popup.close();
+    });
+
+    it('reloads the extension when the service worker changes', async () => {
+      const reloads = sample.count('Reloading the extension');
+      const connections = sample.count('Connected to Chrome (background)');
+
+      await sample.edit('background.js', "'Sample extension installed'", "'Sample extension installed, edited'");
+
+      await until(() => sample.count('Reloading the extension') === reloads + 1, 'the extension to reload');
+      await until(
+        () => sample.count('Connected to Chrome (background)') === connections + 1,
+        'the service worker to come back',
+      );
+    });
+  });
+
+  // Chrome stops a service worker that has been idle for 30 seconds, which
+  // is what used to cut the extension off from the reload server.
+  describe('leaving the service worker idle', () => {
+    it('keeps it running, and connected, for as long as webpack is watching', async () => {
+      const sample = await buildSample();
+      const loaded = await loadInChrome(sample.extension);
+
+      try {
+        const tab = await loaded.openSite();
+        await shows(tab, BADGE, 'webpack-ext-reloader sample');
+        loaded.workerStopped();
+
+        await sleep(40_000);
+        assert.equal(loaded.workerStopped(), false, 'the service worker was not stopped');
+
+        await sample.edit('content-script.js', "'webpack-ext-reloader sample'", "'edited after a while'");
+        await shows(tab, BADGE, 'edited after a while');
+      } finally {
+        await loaded.close();
+        await sample.close();
+      }
+    });
+
+    it('catches up as soon as it is woken, when it was allowed to stop', async () => {
+      const sample = await buildSample({ keepAlive: false });
+      const loaded = await loadInChrome(sample.extension);
+
+      try {
+        const tab = await loaded.openSite();
+        await shows(tab, BADGE, 'webpack-ext-reloader sample');
+        loaded.workerStopped();
+        await until(() => loaded.workerStopped(), 'Chrome to stop the service worker', 60_000);
+
+        await sample.edit('content-script.js', "'webpack-ext-reloader sample'", "'edited while asleep'");
+        await until(() => sample.count('is not connected') === 1, 'the change to be held back');
+        assert.equal(await textOf(tab, BADGE), 'webpack-ext-reloader sample', 'nothing can be reloaded yet');
+
+        // Anything the extension does wakes its service worker up. Here, a
+        // content script starting in a new tab.
+        const other = await loaded.openSite();
+
+        await shows(tab, BADGE, 'edited while asleep');
+        await shows(other, BADGE, 'edited while asleep');
+      } finally {
+        await loaded.close();
+        await sample.close();
+      }
+    });
+  });
+});
