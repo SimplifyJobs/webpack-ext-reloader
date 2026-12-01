@@ -28,7 +28,7 @@ const strings = (value: unknown): string[] =>
 export function parseManifest(text: string): ManifestFiles {
   const manifest = JSON5.parse<Manifest | null>(text);
 
-  if (typeof manifest !== 'object' || manifest === null) {
+  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
     throw new TypeError('The manifest is not an object.');
   }
 

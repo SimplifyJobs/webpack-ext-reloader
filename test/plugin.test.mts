@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -50,6 +52,8 @@ const ENTRIES = {
 };
 
 const CLIENT = /client\.js\?entry=/;
+
+const require = createRequire(import.meta.url);
 
 describe('ExtensionReloader', () => {
   let project: Project | undefined;
@@ -289,6 +293,53 @@ describe('ExtensionReloader', () => {
       await background.next('reload');
     });
 
+    it('reloads the extension when a script of the manifest that is only copied changes', async () => {
+      const manifest = MANIFEST.replace('"js":["content.js"]', '"js":["vendor.js","content.js"]');
+      await start(
+        { port: 0 },
+        { plugins: [copy('vendor.js')] },
+        { ...FILES, 'manifest.json': manifest, 'vendor.js': 'console.log("vendor");' },
+      );
+      const background = await connect();
+
+      await edit('vendor.js', 'console.log("vendor, edited");');
+
+      await background.next('reload');
+    });
+
+    it('reloads the extension when a style sheet of a content script that is built changes', async () => {
+      const MiniCssExtractPlugin = require('mini-css-extract-plugin');
+      const manifest = MANIFEST.replace('"css":["content.css"]', '"css":["content-style.css"]');
+      await start(
+        { port: 0 },
+        {
+          entry: { ...ENTRIES, 'content-style': './src/content-style.css' },
+          // The project is in a directory of its own, from which the loader cannot be found by name.
+          module: { rules: [{ test: /\.css$/, use: [MiniCssExtractPlugin.loader, require.resolve('css-loader')] }] },
+          plugins: [new MiniCssExtractPlugin()],
+        },
+        { ...FILES, 'manifest.json': manifest, 'src/content-style.css': 'body { color: red; }' },
+      );
+      const background = await connect();
+
+      await edit('src/content-style.css', 'body { color: blue; }');
+
+      await background.next('reload');
+    });
+
+    it('reloads the extension when an entry it was loaded with goes away', async () => {
+      const { content: _, ...rest } = ENTRIES;
+      await start({ port: 0 }, { entry: () => (existsSync(join(project!.dir, 'src/content.js')) ? ENTRIES : rest) });
+      const background = await connect();
+
+      const next = build!.nextBuild();
+      await rm(join(project!.dir, 'src/content.js'));
+      await next;
+      await build!.idle();
+
+      await background.next('reload');
+    });
+
     it('tells the pages about the other files that change', async () => {
       await start();
       const background = await connect();
@@ -355,6 +406,25 @@ describe('ExtensionReloader', () => {
       assert.deepEqual(background.received, [], 'the manifest told the popup from the background');
 
       await edit('extension/manifest.json', MANIFEST.replace('1.0.0', '1.0.1'));
+      await background.next('reload');
+    });
+
+    it('reloads the extension when the manifest goes away, and stops going by it', async () => {
+      await start(
+        { port: 0, manifest: 'extension/manifest.json' },
+        {},
+        { ...withoutManifest, 'extension/manifest.json': MANIFEST },
+      );
+      const background = await connect();
+
+      const next = build!.nextBuild();
+      await rm(join(project!.dir, 'extension/manifest.json'));
+      await next;
+      await build!.idle();
+      await background.next('reload');
+
+      // Nothing tells the popup from the background any more.
+      await edit('src/popup.js', 'console.log("popup, edited");');
       await background.next('reload');
     });
 

@@ -133,8 +133,11 @@ class Session {
       logger: this.logger,
       onRole: (entry, role) => {
         // Pages are what entries are taken for anyway, and stated entries are not second-guessed.
-        if (role !== 'page' && !this.options.entries) {
+        if (role !== 'page' && !this.options.entries && this.reportedRoles.get(entry) !== role) {
           this.reportedRoles.set(entry, role);
+          this.logger.log(
+            `The extension runs the entry "${entry}" as ${role === 'content' ? 'a content script' : 'its background'}`,
+          );
         }
       },
     }));
@@ -236,15 +239,19 @@ class Session {
     const text = this.options.manifest
       ? readFile(this.manifestPath())
       : (this.emittedManifest ?? readFile(this.manifestPath()));
-    const changed = this.manifestText !== undefined && text !== undefined && text !== this.manifestText;
+    // Showing up and going away are changes as well. What this returns for the first build is not used.
+    const changed = text !== this.manifestText;
 
-    if (text !== undefined && text !== this.manifestText) {
+    if (text !== this.manifestText) {
       this.manifestText = text;
-      try {
-        this.manifestFiles = parseManifest(text);
-      } catch (error) {
-        this.manifestFiles = undefined;
-        this.logger.warn(`Could not read the manifest: ${(error as Error).message}`);
+      this.manifestFiles = undefined;
+
+      if (text !== undefined) {
+        try {
+          this.manifestFiles = parseManifest(text);
+        } catch (error) {
+          this.logger.warn(`Could not read the manifest: ${(error as Error).message}`);
+        }
       }
     }
 
@@ -278,7 +285,8 @@ class Session {
     if (files.some((file) => refersTo(manifest.background, file))) {
       return 'background';
     }
-    if (files.some((file) => refersTo(manifest.content, file))) {
+    // An entry can also be nothing but a style sheet the manifest gives a content script.
+    if (files.some((file) => refersTo(manifest.content, file) || refersTo(manifest.contentStyles, file))) {
       return 'content';
     }
     return 'page';
@@ -318,13 +326,16 @@ class Session {
     const stated = this.options.entries;
     const entries = changedEntries(previous, next).filter((name) => !stated || stated.has(name));
     const assets = changedAssets(previous, next);
-    const contentStyles = this.manifestFiles?.contentStyles ?? [];
+    const { background = [], content = [], contentStyles = [] } = this.manifestFiles ?? {};
+    // The scripts of the manifest are not always built: they can be copied as they are too.
+    const loadedWithExtension = [...background, ...content, ...contentStyles];
+    const filesOf = (name: string) => (next.entries.get(name) ?? previous.entries.get(name))?.files ?? [];
 
     // Browsers only read these when they load the extension.
     const needsExtensionReload =
       manifestChanged ||
-      assets.some((file) => file === MANIFEST || LOCALES.test(file) || refersTo(contentStyles, file)) ||
-      entries.some((name) => this.roleOf(name, next.entries.get(name)?.files ?? []) !== 'page');
+      assets.some((file) => file === MANIFEST || LOCALES.test(file) || refersTo(loadedWithExtension, file)) ||
+      entries.some((name) => this.roleOf(name, filesOf(name)) !== 'page');
 
     if (needsExtensionReload) {
       return { kind: 'extension' };

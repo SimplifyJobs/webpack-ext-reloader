@@ -204,6 +204,29 @@ describe('ReloadServer', () => {
       await background.next('reload');
     });
 
+    it('reloads again for a change that leaves the hash of the build as it was', async () => {
+      // The manifest and the locales are copied: editing them builds nothing.
+      const port = await start();
+      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+
+      for (const edit of ['first', 'second', 'third']) {
+        const background = await connect(port, { hash: 'h1' });
+        server!.publish({ hash: 'h1', change: { kind: 'extension' } });
+
+        await background.next('reload');
+        background.send({ type: 'reloading', tabs: [] });
+        await background.next('reloading-ack');
+        await background.close();
+        contexts.splice(contexts.indexOf(background), 1);
+
+        const back = await connect(port, { hash: 'h1' });
+        await settle();
+        assert.deepEqual(back.received, [], `left alone once it is back from the ${edit} edit`);
+        await back.close();
+        contexts.splice(contexts.indexOf(back), 1);
+      }
+    });
+
     it('does not reload more often than the browser tolerates', async () => {
       const port = await start({ reloadInterval: 200 });
       server!.publish({ hash: 'h1', change: { kind: 'initial' } });
@@ -315,6 +338,29 @@ describe('ReloadServer', () => {
       const background = await connect(port, { hash: 'h1' });
 
       await background.next('reload');
+    });
+
+    it('reloads a background that slept through a change that left the hash as it was', async () => {
+      const port = await start();
+      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+      const awake = await connect(port, { hash: 'h1' });
+      await awake.close();
+
+      server!.publish({ hash: 'h1', change: { kind: 'extension' } });
+      const woken = await connect(port, { hash: 'h1' });
+
+      await woken.next('reload');
+    });
+
+    it('leaves alone an extension that was only loaded after such a change', async () => {
+      const port = await start();
+      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+      server!.publish({ hash: 'h1', change: { kind: 'extension' } });
+
+      const background = await connect(port, { hash: 'h1' });
+      await settle();
+
+      assert.deepEqual(background.received, []);
     });
 
     it('leaves a background alone when what it missed only concerned pages', async () => {
@@ -460,6 +506,38 @@ describe('ReloadServer', () => {
 
       assert.deepEqual([...background.received, ...page.received], []);
     });
+
+    it('brings what loaded the broken build up to date once it is fixed, even by undoing the change', async () => {
+      // Webpack writes the files of a build that fails too, and undoing the
+      // mistake gives the last good build again: nothing changed since then.
+      const port = await start();
+      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+      const before = await connect(port, { role: 'page', hash: 'h1', origin: 'chrome-extension://other' });
+      server!.fail(['Module not found']);
+      await before.next('errors');
+      const page = await connect(port, { role: 'page', hash: 'broken' });
+      const background = await connect(port, { hash: 'broken' });
+
+      server!.publish({ hash: 'h1', change: { kind: 'none' } });
+
+      assert.deepEqual(await page.next('update'), { type: 'update', hash: 'h1', entries: null, assets: [] });
+      await background.next('reload');
+      await settle();
+      assert.deepEqual(before.received, [{ type: 'errors', errors: ['Module not found'] }]);
+    });
+
+    it('tells a page that loaded the broken build to catch up only once', async () => {
+      const port = await start();
+      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+      server!.fail(['Module not found']);
+      const page = await connect(port, { role: 'page', hash: 'broken' });
+
+      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [] } });
+      await page.next('update');
+      await settle();
+
+      assert.deepEqual(page.received, [{ type: 'update', hash: 'h2', entries: null, assets: [] }]);
+    });
   });
 
   describe('what is not a message', () => {
@@ -521,7 +599,8 @@ describe('ReloadServer', () => {
 
     it('is refused when it is far larger than a message', async () => {
       const port = await start();
-      const context = await connect(port);
+      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+      const context = await connect(port, { hash: 'h1' });
       const big = new WebSocket(`ws://localhost:${port}`);
       cleanups.push(() => big.terminate());
       big.on('error', () => {});
@@ -532,7 +611,7 @@ describe('ReloadServer', () => {
 
       // 1009: the message is too big.
       assert.equal(await withTimeout(closed, 'the connection to be closed'), 1009);
-      server!.publish({ hash: 'h1', change: { kind: 'initial' } });
+      assert.deepEqual(context.received, []);
       server!.publish({ hash: 'h2', change: { kind: 'extension' } });
       await context.next('reload');
     });

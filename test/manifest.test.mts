@@ -58,6 +58,7 @@ describe('parseManifest', () => {
   it('rejects what is not a manifest', () => {
     assert.throws(() => parseManifest('null'), /not an object/);
     assert.throws(() => parseManifest('42'), /not an object/);
+    assert.throws(() => parseManifest('[{ "background": { "service_worker": "background.js" } }]'), /not an object/);
     assert.throws(() => parseManifest('{ nope'));
   });
 });

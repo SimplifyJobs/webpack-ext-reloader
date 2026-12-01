@@ -55,6 +55,8 @@ interface Client {
    */
   instance: string;
   browser: string;
+  /** Connected while the build was failing, when there was nothing to compare what it runs with. */
+  unsynchronised?: boolean;
   /** Tabs to reload once the extension is back, set while it is reloading. */
   tabs?: number[];
   /** When it said it was about to reload the extension. */
@@ -215,8 +217,14 @@ export class ReloadServer {
   /** Tabs to reload when an extension is back from reloading, by instance. */
   private readonly pendingTabs = new Map<string, PendingTabs>();
 
-  /** The build an instance last reloaded for, to notice when reloading does not help. */
-  private readonly reloadedFor = new Map<string, string>();
+  /**
+   * Position of the build an instance was last known to be level with:
+   * because its background connected running it, or because it said it was
+   * reloading the extension. The hash of what a context runs is not enough
+   * to tell: it stays the same through a change to a file that is only
+   * copied, such as the manifest.
+   */
+  private readonly levelWith = new Map<string, number>();
 
   private lastReload = 0;
 
@@ -272,6 +280,15 @@ export class ReloadServer {
     this.current = hash;
     this.remember(hash);
 
+    // What connected while the build was failing may be running the broken
+    // build, which webpack writes all the same. It gets compared with this
+    // one whatever this one changes, unless the extension is reloaded anyway.
+    const late = [...this.clients].filter(({ unsynchronised }) => unsynchronised);
+    for (const client of late) {
+      client.unsynchronised = false;
+    }
+    const catchUp = () => late.forEach((client) => this.synchronise(client));
+
     switch (change.kind) {
       case 'initial':
         // Whatever connected before the first build finished may be running
@@ -294,7 +311,8 @@ export class ReloadServer {
           break;
         }
 
-        const pages = [...this.clients].filter(({ role }) => role === 'page');
+        catchUp();
+        const pages = [...this.clients].filter((client) => client.role === 'page' && !late.includes(client));
 
         if (pages.length > 0) {
           this.options.logger.info(
@@ -310,6 +328,8 @@ export class ReloadServer {
       case 'none':
         if (this.reloadOwed) {
           this.scheduleReload();
+        } else {
+          catchUp();
         }
         break;
     }
@@ -338,7 +358,7 @@ export class ReloadServer {
   }
 
   /** Whether the build a context runs predates a change that requires reloading the extension. */
-  private needsExtensionReload(hash: string): boolean {
+  private runsOutdatedBuild(hash: string): boolean {
     const position = this.builds.get(hash);
 
     // An unknown build comes from another session, or from another directory.
@@ -350,6 +370,7 @@ export class ReloadServer {
     const current = this.current;
 
     // While a build is failing there is nothing good to catch up with.
+    client.unsynchronised = current === undefined;
     if (current === undefined) {
       return;
     }
@@ -357,8 +378,21 @@ export class ReloadServer {
     this.handOverTabs(client);
 
     if (client.role === 'background') {
-      if (this.needsExtensionReload(client.hash)) {
+      const outdated = this.runsOutdatedBuild(client.hash);
+      const level = this.levelWith.get(client.instance);
+
+      if (outdated && level === this.sequence) {
+        // It reloaded for this very build and still does not run it. Asking
+        // again would go on until the browser disables the extension.
+        this.options.logger.warn(
+          `The extension in ${client.browser} still runs an older build after reloading. Is it loaded from the directory webpack writes to?`,
+        );
+      } else if (outdated || (level !== undefined && level < this.lastExtensionChange)) {
+        // The second case is an extension that was not connected when
+        // something changed without changing the hash, and has not reloaded since.
         this.requestReload(client);
+      } else {
+        this.levelWith.set(client.instance, this.sequence);
       }
     } else if (client.hash !== current) {
       this.send(client, { type: 'update', hash: current, entries: null, assets: [] });
@@ -442,21 +476,9 @@ export class ReloadServer {
   }
 
   private requestReload(client: Client): void {
-    const current = this.current;
-    if (current === undefined) {
-      return;
+    if (this.current !== undefined) {
+      this.send(client, { type: 'reload' });
     }
-
-    // An extension that still runs an old build after reloading for this
-    // one would keep reloading, until the browser disables it.
-    if (this.reloadedFor.get(client.instance) === current) {
-      this.options.logger.warn(
-        `The extension in ${client.browser} still runs an older build after reloading. Is it loaded from the directory webpack writes to?`,
-      );
-      return;
-    }
-
-    this.send(client, { type: 'reload' });
   }
 
   private send({ socket }: Client, message: ServerMessage): void {
@@ -568,9 +590,7 @@ export class ReloadServer {
         case 'reloading':
           client.tabs = message.tabs;
           client.reloadingSince = Date.now();
-          if (this.current !== undefined) {
-            this.reloadedFor.set(client.instance, this.current);
-          }
+          this.levelWith.set(client.instance, this.sequence);
           this.options.logger.info(`Reloading the extension in ${browser}`);
           this.send(client, { type: 'reloading-ack' });
           break;

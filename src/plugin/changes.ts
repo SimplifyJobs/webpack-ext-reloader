@@ -5,7 +5,7 @@ type Source = Compilation['assets'][string];
 
 /** What a build is made of, recorded while its content is still at hand. */
 export interface Snapshot {
-  /** The modules each entry is made of, with a hash of each, and the scripts they were written to. */
+  /** The modules each entry is made of, with a hash of each, and the files they were written to. */
   entries: Map<string, EntrySnapshot>;
   /** A hash of each file that does not come from an entry. */
   assets: Map<string, string>;
@@ -15,8 +15,6 @@ export interface EntrySnapshot {
   modules: Map<string, string>;
   files: string[];
 }
-
-const SCRIPT = /\.[cm]?js$/;
 
 /** The type webpack gives the modules of its own runtime. */
 const RUNTIME_MODULE = 'runtime';
@@ -66,7 +64,7 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
     };
     visit(entrypoint);
 
-    entries.set(name, { modules, files: entrypoint.getFiles().filter((file) => SCRIPT.test(file)) });
+    entries.set(name, { modules, files: entrypoint.getFiles().filter((file) => !IGNORED_ASSET.test(file)) });
   }
 
   return entries;
@@ -130,7 +128,7 @@ function sameModules(a: Map<string, string>, b: Map<string, string>): boolean {
   return true;
 }
 
-/** Names of the entries whose code differs between two builds. */
+/** Names of the entries whose code differs between two builds, the ones that are gone included. */
 export function changedEntries(previous: Snapshot, next: Snapshot): string[] {
   const changed: string[] = [];
 
@@ -140,11 +138,20 @@ export function changedEntries(previous: Snapshot, next: Snapshot): string[] {
       changed.push(name);
     }
   }
+  for (const name of previous.entries.keys()) {
+    if (!next.entries.has(name)) changed.push(name);
+  }
 
   return changed;
 }
 
-/** The files not coming from an entry whose content differs between two builds. */
+/** The files not coming from an entry whose content differs between two builds, the ones that are gone included. */
 export function changedAssets(previous: Snapshot, next: Snapshot): string[] {
-  return [...next.assets].filter(([file, hash]) => previous.assets.get(file) !== hash).map(([file]) => file);
+  const changed = [...next.assets].filter(([file, hash]) => previous.assets.get(file) !== hash).map(([file]) => file);
+
+  for (const file of previous.assets.keys()) {
+    if (!next.assets.has(file)) changed.push(file);
+  }
+
+  return changed;
 }
