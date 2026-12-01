@@ -43,8 +43,9 @@ module.exports = {
     ],
   },
   plugins: [
-    // No options needed: the entries are told apart by reading the manifest.
-    new ExtensionReloader(),
+    // The entries are told apart by reading the manifest, so that is the
+    // only option: it lets pages update in place instead of reloading.
+    new ExtensionReloader({ hmr: true }),
     new MiniCssExtractPlugin(),
     new CopyWebpackPlugin({
       patterns: [

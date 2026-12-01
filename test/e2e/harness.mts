@@ -67,7 +67,8 @@ export async function buildSample(options: ConstructorParameters<typeof Extensio
     // The copy has no dependencies of its own.
     resolveLoader: { modules: [join(ROOT, 'node_modules')] },
     plugins: base.plugins!.map((plugin) =>
-      plugin instanceof ExtensionReloader ? new ExtensionReloader({ port: 0, ...options }) : plugin,
+      // Hot Module Replacement is on in the sample.
+      plugin instanceof ExtensionReloader ? new ExtensionReloader({ port: 0, hmr: true, ...options }) : plugin,
     ),
   })!;
 

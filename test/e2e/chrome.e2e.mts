@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import type { Page } from 'puppeteer-core';
 import { sleep, until } from '../helpers/wait.mts';
 import { buildSample, findChrome, loadInChrome, shows, textOf, type LoadedExtension, type Sample } from './harness.mts';
 
@@ -10,7 +11,18 @@ import { buildSample, findChrome, loadInChrome, shows, textOf, type LoadedExtens
  */
 
 const BADGE = '.wer-sample-badge';
+const EDITED_COLOUR = 'rgb(200, 30, 30)';
 const chrome = await findChrome();
+
+const colourOf = (page: Page, selector: string) =>
+  page.evaluate((query) => getComputedStyle(document.querySelector(query)!).color, selector).catch(() => null);
+
+/** Clicks the counter of the popup, whose count only lives in the page: a reload resets it. */
+async function clickCounter(page: Page, times: number) {
+  for (let click = 0; click < times; click++) {
+    await page.click('#counter');
+  }
+}
 
 if (!chrome && process.env.CI) {
   throw new Error('Google Chrome is required to run these tests.');
@@ -49,28 +61,43 @@ describe('in Google Chrome', { skip: chrome ? false : 'Google Chrome is not inst
       await shows(popup, '#title', 'Hello from the popup');
       // The popup asks the background, through the messaging of the extension itself.
       await shows(popup, '#greeting', 'Hello from the background');
+      await clickCounter(popup, 2);
       const reloads = sample.count('Reloading the extension');
       const connections = sample.count('Connected to Chrome (background)');
 
-      await sample.edit('popup.js', 'Hello from the popup', 'Hello from the edited popup');
+      // Nothing accepts the updates of this module, so the page has to reload.
+      await sample.edit('popup.js', 'Clicked ${clicks} times', 'Pressed ${clicks} times');
+      await until(async () => (await textOf(popup, '#counter')) === 'Clicked 0 times', 'the popup to reload');
+      await clickCounter(popup, 1);
 
-      await shows(popup, '#title', 'Hello from the edited popup');
+      assert.equal(await textOf(popup, '#counter'), 'Pressed 1 times', 'the page runs the new code');
       assert.equal(sample.count('Reloading the extension'), reloads, 'the extension kept running');
       assert.equal(sample.count('Connected to Chrome (background)'), connections, 'and so did its service worker');
       await popup.close();
     });
 
-    it('updates a page when its style sheet changes', async () => {
+    it('updates a page in place when one of its modules accepts the change', async () => {
       const popup = await loaded.openPage('popup.html');
-      const colour = () =>
-        popup.evaluate(() => getComputedStyle(document.querySelector('h1')!).color).catch(() => null);
-      await until(async () => (await colour()) !== null, 'the popup to load');
-      const before = await colour();
+      await shows(popup, '#title', 'Hello from the popup');
+      await clickCounter(popup, 3);
 
-      await sample.edit('popup.css', 'color: #1d78c1;\n}\n\nbutton', 'color: rgb(200, 30, 30);\n}\n\nbutton');
+      await sample.edit('title.js', 'Hello from the popup', 'Hello from the edited popup');
 
-      assert.notEqual(before, 'rgb(200, 30, 30)');
-      await until(async () => (await colour()) === 'rgb(200, 30, 30)', 'the new colour to apply');
+      await shows(popup, '#title', 'Hello from the edited popup');
+      assert.equal(await textOf(popup, '#counter'), 'Pressed 3 times', 'the page was not reloaded');
+      await popup.close();
+    });
+
+    it('applies a change to a style sheet without reloading the page', async () => {
+      const popup = await loaded.openPage('popup.html');
+      await shows(popup, '#title', 'Hello from the edited popup');
+      await clickCounter(popup, 3);
+      assert.notEqual(await colourOf(popup, 'h1'), EDITED_COLOUR);
+
+      await sample.edit('popup.css', 'color: #1d78c1;\n}\n\nbutton', `color: ${EDITED_COLOUR};\n}\n\nbutton`);
+
+      await until(async () => (await colourOf(popup, 'h1')) === EDITED_COLOUR, 'the new colour to apply');
+      assert.equal(await textOf(popup, '#counter'), 'Pressed 3 times', 'the page was not reloaded');
       await popup.close();
     });
 
@@ -85,6 +112,32 @@ describe('in Google Chrome', { skip: chrome ? false : 'Google Chrome is not inst
         () => sample.count('Connected to Chrome (background)') === connections + 1,
         'the service worker to come back',
       );
+    });
+  });
+
+  describe('without Hot Module Replacement', () => {
+    it('still applies a change to a style sheet without reloading the page', async () => {
+      const sample = await buildSample({ hmr: false });
+      const loaded = await loadInChrome(sample.extension);
+
+      try {
+        const popup = await loaded.openPage('popup.html');
+        await shows(popup, '#title', 'Hello from the popup');
+        await clickCounter(popup, 3);
+
+        await sample.edit('popup.css', 'color: #1d78c1;\n}\n\nbutton', `color: ${EDITED_COLOUR};\n}\n\nbutton`);
+
+        await until(async () => (await colourOf(popup, 'h1')) === EDITED_COLOUR, 'the new colour to apply');
+        assert.equal(await textOf(popup, '#counter'), 'Clicked 3 times', 'the page was not reloaded');
+
+        // Code cannot be swapped that way, so the page reloads for it.
+        await sample.edit('title.js', 'Hello from the popup', 'Hello from the edited popup');
+        await shows(popup, '#title', 'Hello from the edited popup');
+        assert.equal(await textOf(popup, '#counter'), 'Clicked 0 times', 'the page was reloaded');
+      } finally {
+        await loaded.close();
+        await sample.close();
+      }
     });
   });
 
