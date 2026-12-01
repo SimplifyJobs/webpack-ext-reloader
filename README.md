@@ -23,7 +23,8 @@ A webpack plugin that reloads your browser extension as you edit it. Manifest V3
 Run webpack in watch mode, load the output directory in your browser once, and keep editing:
 
 - **Nothing to configure.** The plugin reads the `manifest.json` of your build to tell the background, the content scripts and the pages of the extension apart.
-- **Reloads no more than it has to.** A change to the popup reloads the popup. A change to a content script reloads the extension, and then the tabs that script runs in.
+- **Reloads no more than it has to.** A change to the popup reloads the popup. A change to a content script reloads the extension, and then the tabs that script runs in. A change to a style sheet is applied without reloading anything.
+- **Hot Module Replacement for your pages**, if you want it: the popup, the options and the other pages of the extension are updated in place and keep their state, which is also what makes React Fast Refresh work.
 - **Made for Manifest V3.** The service worker stays connected while you work, and catches up by itself after the browser stopped it.
 - **Stays out of your way.** It does not touch the messages your extension sends, does not add errors to the extensions page when webpack is not running, and does nothing at all outside development.
 - **Tells you when the build breaks**, in the console of the extension, instead of reloading into a broken one.
@@ -72,15 +73,16 @@ The plugin only does something when the `mode` is `development` and webpack is w
 
 ## What reloads when
 
-| You change                                                | What happens                                                           |
-| --------------------------------------------------------- | ---------------------------------------------------------------------- |
-| The background script or service worker                   | The extension reloads                                                  |
-| A content script, or a style sheet the manifest gives it  | The extension reloads, then the tabs the content script was running in |
-| Another script the manifest lists, copied as it is        | The extension reloads                                                  |
-| `manifest.json`, or a file in `_locales`                  | The extension reloads                                                  |
-| The code of a page: popup, options, side panel, devtools… | Only the pages that use it reload                                      |
-| Another file of the output: HTML, images…                 | The pages of the extension reload                                      |
-| Something that breaks the build                           | Nothing reloads, and the errors are printed in the extension's console |
+| You change                                                | What happens                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| The background script or service worker                   | The extension reloads                                                                             |
+| A content script, or a style sheet the manifest gives it  | The extension reloads, then the tabs the content script was running in                            |
+| Another script the manifest lists, copied as it is        | The extension reloads                                                                             |
+| `manifest.json`, or a file in `_locales`                  | The extension reloads                                                                             |
+| The code of a page: popup, options, side panel, devtools… | Only the pages that use it reload, or are updated in place with [`hmr`](#updating-pages-in-place) |
+| A style sheet of a page                                   | It is applied to the pages that use it, without reloading them                                    |
+| Another file of the output: HTML, images…                 | The pages of the extension reload                                                                 |
+| Something that breaks the build                           | Nothing reloads, and the errors are printed in the extension's console                            |
 
 The extension reloads at most once per second, however fast the builds come: browsers disable an extension that reloads too often.
 
@@ -93,6 +95,7 @@ new ExtensionReloader({
   port: 9090,
   reloadPage: true,
   keepAlive: true,
+  hmr: false,
   manifest: path.resolve(__dirname, 'src/manifest.json'),
   entries: {
     background: 'background',
@@ -102,13 +105,14 @@ new ExtensionReloader({
 });
 ```
 
-| Option       | Default                      | Description                                                                                                                                                  |
-| ------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `port`       | `9090`, or the next free one | Port of the server the extension connects to. When you set it, that exact port is used, and the build fails if it is taken.                                  |
-| `reloadPage` | `true`                       | Whether to reload the tabs running a content script after the extension reloads. Without it, they keep running the old content script until you reload them. |
-| `keepAlive`  | `true`                       | Whether to keep a Manifest V3 service worker from being stopped while it is connected. See [Service workers](#service-workers).                              |
-| `manifest`   | The one in the output        | Path to the `manifest.json` to read the entries from, when the one of the build is not the right one or is not in the output directory.                      |
-| `entries`    | Read from the manifest       | The names of the entries that make up the extension. See [Stating the entries yourself](#stating-the-entries-yourself).                                      |
+| Option       | Default                      | Description                                                                                                                                                             |
+| ------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port`       | `9090`, or the next free one | Port of the server the extension connects to. When you set it, that exact port is used, and the build fails if it is taken.                                             |
+| `reloadPage` | `true`                       | Whether to reload the tabs running a content script after the extension reloads. Without it, they keep running the old content script until you reload them.            |
+| `keepAlive`  | `true`                       | Whether to keep a Manifest V3 service worker from being stopped while it is connected. See [Service workers](#service-workers).                                         |
+| `hmr`        | `false`                      | Whether to update the pages of the extension in place, with Hot Module Replacement, instead of reloading them. See [Updating pages in place](#updating-pages-in-place). |
+| `manifest`   | The one in the output        | Path to the `manifest.json` to read the entries from, when the one of the build is not the right one or is not in the output directory.                                 |
+| `entries`    | Read from the manifest       | The names of the entries that make up the extension. See [Stating the entries yourself](#stating-the-entries-yourself).                                                 |
 
 ### How entries are told apart
 
@@ -137,6 +141,69 @@ new ExtensionReloader({
 ```
 
 Each kind takes one name or an array of names. A kind you leave out keeps its default name, `background`, `content-script` and `popup` respectively: pass `null` for a kind your extension does not have.
+
+## Updating pages in place
+
+Reloading a page throws away what you were doing in it: the popup closes its menus, the form you were filling is empty again. With `hmr`, the pages of the extension are updated through webpack's [Hot Module Replacement](https://webpack.js.org/concepts/hot-module-replacement/) instead, and keep their state:
+
+```js
+new ExtensionReloader({ hmr: true });
+```
+
+That is all there is to set up: the plugin turns Hot Module Replacement on, and tells the pages when an update is ready. You do not need `webpack-dev-server`, nor `HotModuleReplacementPlugin` in your configuration.
+
+A page is updated in place when one of its modules [accepts](https://webpack.js.org/api/hot-module-replacement/#accept) the change. When none does, it reloads, as it would without `hmr`:
+
+```js
+import { render } from './render';
+
+render();
+
+if (module.hot) {
+  module.hot.accept('./render', render);
+}
+```
+
+Loaders that support Hot Module Replacement do this for you, `style-loader` and `mini-css-extract-plugin` among them.
+
+The background and the content scripts cannot be updated this way: browsers only pick their new code up when the extension reloads. They keep reloading the extension with `hmr` on.
+
+### Style sheets
+
+A change that only touches style sheets does not reload a page, with or without `hmr`: the page loads its style sheets again, and nothing else. This applies to the style sheets a page loads with a `<link>`, which is what `mini-css-extract-plugin` and copied `.css` files give you. A page without any reloads instead. Styles that are part of a script, as `style-loader` makes them, need `hmr` to be applied in place.
+
+The style sheets the manifest gives a content script are another matter: the browser injects them itself, and only reads them again when the extension reloads.
+
+### React Fast Refresh
+
+[`@pmmmwh/react-refresh-webpack-plugin`](https://github.com/pmmmwh/react-refresh-webpack-plugin) builds on Hot Module Replacement, so it works in the pages of an extension once `hmr` is on. Turn its error overlay off, as it expects `webpack-dev-server` to be there:
+
+```js
+const ReactRefreshWebpackPlugin = require('@pmmmwh/react-refresh-webpack-plugin');
+const ExtensionReloader = require('webpack-ext-reloader');
+
+module.exports = {
+  mode: 'development',
+  module: {
+    rules: [
+      {
+        test: /\.jsx?$/,
+        exclude: /node_modules/,
+        use: {
+          loader: 'babel-loader',
+          options: {
+            presets: [['@babel/preset-react', { runtime: 'automatic' }]],
+            plugins: ['react-refresh/babel'],
+          },
+        },
+      },
+    ],
+  },
+  plugins: [new ExtensionReloader({ hmr: true }), new ReactRefreshWebpackPlugin({ overlay: false })],
+};
+```
+
+Only add `react-refresh/babel` and the plugin to your development build.
 
 ## Service workers
 
@@ -184,24 +251,27 @@ To try the plugin without changing your configuration, the package comes with a 
 npx webpack-ext-reloader --config webpack.config.js
 ```
 
-| Option             | Default                      | Description                                                      |
-| ------------------ | ---------------------------- | ---------------------------------------------------------------- |
-| `--config`         | `webpack.config.js`          | Path to the webpack configuration                                |
-| `--port`           | `9090`, or the next free one | Port of the reload server                                        |
-| `--manifest`       | The one in the output        | Path to the `manifest.json`                                      |
-| `--background`     |                              | Name of the entry of the background script or service worker     |
-| `--content-script` |                              | Names of the entries of the content scripts, separated by commas |
-| `--extension-page` |                              | Names of the entries of the extension pages, separated by commas |
-| `--no-page-reload` |                              | Do not reload the tabs running a content script                  |
-| `--no-keep-alive`  |                              | Let the browser stop the service worker when it is idle          |
-| `--help`           |                              | Show the help                                                    |
-| `--version`        |                              | Show the version                                                 |
+| Option             | Default                      | Description                                                             |
+| ------------------ | ---------------------------- | ----------------------------------------------------------------------- |
+| `--config`         | `webpack.config.js`          | Path to the webpack configuration                                       |
+| `--port`           | `9090`, or the next free one | Port of the reload server                                               |
+| `--manifest`       | The one in the output        | Path to the `manifest.json`                                             |
+| `--background`     |                              | Name of the entry of the background script or service worker            |
+| `--content-script` |                              | Names of the entries of the content scripts, separated by commas        |
+| `--extension-page` |                              | Names of the entries of the extension pages, separated by commas        |
+| `--hmr`            |                              | Update the pages of the extension in place, with Hot Module Replacement |
+| `--no-page-reload` |                              | Do not reload the tabs running a content script                         |
+| `--no-keep-alive`  |                              | Let the browser stop the service worker when it is idle                 |
+| `--help`           |                              | Show the help                                                           |
+| `--version`        |                              | Show the version                                                        |
 
 The configuration can be a CommonJS or an ES module, and export an object, a function or an array. The `mode` is set to `development` when the configuration does not set one.
 
 ## Troubleshooting
 
 **Nothing reloads.** Check that webpack runs in watch mode with `mode: 'development'`: the plugin prints `Listening on ws://localhost:9090` when it is active. Then look at the console of the background of your extension, where the client says whether it is connected. In Firefox, see [above](#firefox).
+
+**A page reloads although `hmr` is on.** Nothing in the page accepts the update: see [Updating pages in place](#updating-pages-in-place). The console of the page says so when that happens.
 
 **Every change reloads the whole extension.** The plugin could not find your `manifest.json`, or the file names in it do not match what webpack writes. Set `manifest` to its path, or state the `entries`.
 
