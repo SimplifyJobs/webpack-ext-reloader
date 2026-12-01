@@ -174,8 +174,7 @@ describe('the client, running in the extension', () => {
       await sleep(300);
       assert.equal(extension!.reloads, 1, 'not while the first one may still be under way');
 
-      await sleep(5_000);
-      await edit('src/background.js', 'console.log("edited once more");');
+      // What was asked for in the meantime is not lost: it gets its turn once the first one had its chance.
       await until(() => extension!.reloads === 2, 'the extension to be asked to reload again');
     });
 
@@ -184,7 +183,10 @@ describe('the client, running in the extension', () => {
       await loadConnected(extension!.background(), 'background');
       // Injected by the extension at some point, with the scripting API.
       await load(extension!.tab(1), 'injected');
-      await sleep(100);
+      await until(
+        () => build!.logs.some(({ message }) => message.includes('runs the entry "injected" as a content script')),
+        'the plugin to learn what the entry is',
+      );
 
       await edit('src/injected.js', 'console.log("injected, edited");');
 
@@ -343,6 +345,23 @@ describe('the client, running in the extension', () => {
 
       assert.equal(second.reloaded, false);
       assert.match(printed(second, 'warn')[0]!, /still runs an older build after reloading/);
+    });
+
+    it('does not reload a second time either for a change it was told about as it happened', async () => {
+      await start();
+      const old = await bundle('popup');
+      const storage = new Map<string, string>();
+      const first = await loadConnected(extension!.page('/popup.html', storage), 'popup');
+
+      await edit('src/popup.js', 'console.log("popup, edited");');
+      await until(() => first.reloaded, 'the page to reload');
+
+      // The browser serves the same old files here too.
+      const second = extension!.page('/popup.html', storage);
+      second.run(old);
+      await until(() => printed(second, 'warn').length > 0, 'the page to give up');
+
+      assert.equal(second.reloaded, false);
     });
   });
 

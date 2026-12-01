@@ -8,21 +8,25 @@ import { connect } from './socket';
 
 const STALE_RELOAD_KEY = 'webpack-ext-reloader:reloaded-for';
 
+/** Notes the build the page is about to reload for, so that it can tell afterwards whether reloading helped. */
+function rememberReloadFor(hash: string): void {
+  try {
+    sessionStorage.setItem(STALE_RELOAD_KEY, hash);
+  } catch {
+    // Storage is not available in every page. Reloading is still the best guess.
+  }
+}
+
 /**
  * A page that is told it is out of date reloads once. If it still is after
  * that, reloading again would not help, and would never stop.
  */
 function alreadyReloadedFor(hash: string): boolean {
   try {
-    if (sessionStorage.getItem(STALE_RELOAD_KEY) === hash) {
-      return true;
-    }
-    sessionStorage.setItem(STALE_RELOAD_KEY, hash);
+    return sessionStorage.getItem(STALE_RELOAD_KEY) === hash;
   } catch {
-    // Storage is not available in every page. Reloading is still the best guess.
+    return false;
   }
-
-  return false;
 }
 
 /**
@@ -58,6 +62,9 @@ export function startPage(config: ClientConfig, currentHash: () => string) {
           break;
         }
 
+        // Not what decides whether to reload for a change the page is told
+        // about: a file that is only copied changes without the hash changing.
+        rememberReloadFor(message.hash);
         log.info('Reloading the page');
         location.reload();
         break;

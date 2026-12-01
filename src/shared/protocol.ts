@@ -51,6 +51,16 @@ export type ExtensionMessage =
   /** The reply to any of the above. */
   | { channel: typeof CHANNEL; type: 'pong' };
 
+const EXTENSION_MESSAGE_TYPES: unknown[] = ['content', 'wake', 'ping', 'pong'] satisfies Array<
+  ExtensionMessage['type']
+>;
+
 export function isExtensionMessage(message: unknown): message is ExtensionMessage {
-  return typeof message === 'object' && message !== null && (message as { channel?: unknown }).channel === CHANNEL;
+  if (typeof message !== 'object' || message === null) {
+    return false;
+  }
+
+  const { channel, type } = message as { channel?: unknown; type?: unknown };
+
+  return channel === CHANNEL && EXTENSION_MESSAGE_TYPES.includes(type);
 }

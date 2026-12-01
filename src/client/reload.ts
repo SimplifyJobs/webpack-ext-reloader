@@ -50,13 +50,17 @@ export interface Reloader {
 export function createReloader(send: (message: ClientMessage) => void, reloadPage: boolean): Reloader {
   let acknowledged: (() => void) | undefined;
   let reloading = false;
+  let askedAgain = false;
 
-  return {
+  const reloader: Reloader = {
     async reload() {
       if (reloading) {
+        // Only matters if the browser does not go through with the reload under way.
+        askedAgain = true;
         return;
       }
       reloading = true;
+      askedAgain = false;
 
       const tabs = reloadPage ? await findContentScriptTabs() : [];
       const acknowledgement = new Promise<void>((resolve) => {
@@ -69,9 +73,13 @@ export function createReloader(send: (message: ClientMessage) => void, reloadPag
       log.info('Reloading the extension');
       api?.runtime.reload();
 
-      // Still here: the browser did not reload the extension. The next request gets another go.
+      // Still here: the browser did not reload the extension. The next
+      // request gets another go, and so does one that came in the meantime.
       setTimeout(() => {
         reloading = false;
+        if (askedAgain) {
+          void reloader.reload();
+        }
       }, RELOAD_TIMEOUT);
     },
 
@@ -85,4 +93,6 @@ export function createReloader(send: (message: ClientMessage) => void, reloadPag
       }
     },
   };
+
+  return reloader;
 }
