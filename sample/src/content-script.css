@@ -1,0 +1,13 @@
+.wer-sample-badge {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2147483647;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #1d78c1;
+  color: #fff;
+  font:
+    12px/1.4 system-ui,
+    sans-serif;
+}

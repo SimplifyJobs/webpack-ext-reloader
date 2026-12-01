@@ -1,0 +1,24 @@
+body {
+  min-width: 240px;
+  margin: 0;
+  padding: 16px;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  color: #1f2933;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: #1d78c1;
+}
+
+button {
+  padding: 6px 12px;
+  border: 1px solid #1d78c1;
+  border-radius: 6px;
+  background: #fff;
+  color: #1d78c1;
+  cursor: pointer;
+}

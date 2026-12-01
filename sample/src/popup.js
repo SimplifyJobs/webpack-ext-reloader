@@ -1,8 +1,17 @@
-console.info('Change anything here!');
+// Edit this file: only the popup reloads, the extension keeps running.
+import './popup.css';
 
-import './style.css';
+const api = globalThis.browser ?? globalThis.chrome;
 
-const element = document.createElement('span');
-element.innerText = 'You clicked me! :)';
+document.getElementById('title').textContent = 'Hello from the popup';
 
-document.getElementById('button').addEventListener('click', () => document.body.appendChild(element));
+let clicks = 0;
+const counter = document.getElementById('counter');
+counter.addEventListener('click', () => {
+  clicks += 1;
+  counter.textContent = `Clicked ${clicks} times`;
+});
+
+api.runtime.sendMessage({ type: 'greet' }, (response) => {
+  document.getElementById('greeting').textContent = response?.greeting ?? 'The background did not answer';
+});

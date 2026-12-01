@@ -1,23 +1,28 @@
 {
-  "manifest_version": 2,
-  "name": "Webpack WebExtension Reloader Sample",
-  "version": "0.1",
-  "background": {
-    "scripts": ["background.bundle.js"]
-  },
+  "manifest_version": 3,
+  "name": "webpack-ext-reloader sample",
+  "version": "1.0.0",
+  "description": "A small extension to try webpack-ext-reloader with.",
   "icons": {
-    "16": "webpack.16.png",
-    "48": "webpack.48.png",
-    "128": "webpack.128.png"
+    "16": "icons/webpack.16.png",
+    "48": "icons/webpack.48.png",
+    "128": "icons/webpack.128.png"
   },
-  "browser_action": {
+  "action": {
     "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content-script.bundle.js"],
-      "css": ["style.css"]
+      "js": ["content-script.js"],
+      "css": ["content-script.css"]
     }
   ]
 }
