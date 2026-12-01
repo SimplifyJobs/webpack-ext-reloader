@@ -122,7 +122,7 @@ export function startPage(config: ClientConfig, currentHash: () => string, hot: 
 
     if (message.stylesOnly && updaters.size === 0) {
       // Style sheets can be swapped without Hot Module Replacement.
-      if (!refreshStyles(message.hash)) {
+      if (!refreshStyles(reload)) {
         reload();
       }
       return;
@@ -130,8 +130,11 @@ export function startPage(config: ClientConfig, currentHash: () => string, hot: 
 
     if (filesChanged) {
       // Files that are not modules are out of reach of Hot Module Replacement.
-      if (message.stylesOnly && refreshStyles(message.hash)) {
-        if (codeChanged) update(message.hash);
+      if (message.stylesOnly && refreshStyles(reload)) {
+        // The style sheets that are modules come through the runtimes, which
+        // have to follow the build in any case, to have an update to go from
+        // next time.
+        for (const updater of updaters) updater.update(message.hash);
       } else {
         reload();
       }

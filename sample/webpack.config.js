@@ -57,6 +57,8 @@ module.exports = {
           },
         },
         { from: 'src/*.html', to: '[name][ext]' },
+        // A style sheet that no script imports: a page links to it directly.
+        { from: 'src/options.css', to: 'options.css' },
         { from: 'icons', to: 'icons' },
       ],
     }),

@@ -134,6 +134,22 @@ describe('in Google Chrome', { skip: chrome ? false : 'Google Chrome is not inst
         await sample.edit('title.js', 'Hello from the popup', 'Hello from the edited popup');
         await shows(popup, '#title', 'Hello from the edited popup');
         assert.equal(await textOf(popup, '#counter'), 'Clicked 0 times', 'the page was reloaded');
+
+        // A style sheet that is only copied: changing it does not change the
+        // hash of the build, and it still has to be fetched again each time.
+        const options = await loaded.openPage('options.html');
+        await shows(options, '#title', 'Options of the sample extension');
+        await options.evaluate(() => {
+          (globalThis as unknown as { stillThere?: boolean }).stillThere = true;
+        });
+
+        await sample.edit('options.css', 'color: #1d78c1;', `color: ${EDITED_COLOUR};`);
+        await until(async () => (await colourOf(options, 'h1')) === EDITED_COLOUR, 'the first change to apply');
+        await sample.edit('options.css', `color: ${EDITED_COLOUR};`, 'color: rgb(30, 140, 60);');
+        await until(async () => (await colourOf(options, 'h1')) === 'rgb(30, 140, 60)', 'the second change to apply');
+
+        const kept = await options.evaluate(() => (globalThis as unknown as { stillThere?: boolean }).stillThere);
+        assert.equal(kept, true, 'the page was not reloaded');
       } finally {
         await loaded.close();
         await sample.close();

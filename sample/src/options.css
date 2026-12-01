@@ -1,0 +1,13 @@
+/* Edit this file: the options page is restyled without being reloaded. */
+body {
+  margin: 0;
+  padding: 16px;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+
+h1 {
+  font-size: 16px;
+  color: #1d78c1;
+}
