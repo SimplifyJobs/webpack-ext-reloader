@@ -1,6 +1,5 @@
 import minimist from 'minimist';
 import { install } from 'source-map-support';
-import { log } from 'util';
 import argsParser from './args-parser';
 import { SIG_EXIT } from './events.constants';
 import ExtensionCompiler from './ExtensionCompiler';
@@ -17,7 +16,7 @@ try {
   if (err.type === SIG_EXIT) {
     process.exit(err.payload);
   } else {
-    log(err);
+    console.error(err);
     process.exit(err.code);
   }
 }

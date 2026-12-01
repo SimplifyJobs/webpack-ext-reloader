@@ -23,6 +23,14 @@ export default class SignEmitter {
 
   private _server: Server;
 
+  /**
+   * Set from the moment a signal asks for a full reload until a signal is
+   * sent. Signals are debounced, which only keeps the last one: without
+   * this, a change to a page coming right after a change to the background
+   * would take its place, and the extension would not be reloaded.
+   */
+  private _fullReloadPending = false;
+
   constructor(server: Server, { isChromium, version }: IBrowserInfo) {
     this._server = server;
     if (isChromium) {
@@ -39,14 +47,17 @@ export default class SignEmitter {
   }
 
   public safeSignChange(reloadPage: boolean, onlyPageChanged: boolean): Promise<any> {
+    this._fullReloadPending = this._fullReloadPending || !onlyPageChanged;
+
     return new Promise((res, rej) => {
-      this._safeSignChange(reloadPage, onlyPageChanged, res, rej);
+      this._safeSignChange(reloadPage, !this._fullReloadPending, res, rej);
     });
   }
 
   private _setupSafeSignChange() {
     return (reloadPage: boolean, onlyPageChanged: boolean, onSuccess: () => void, onError: (err: Error) => void) => {
       try {
+        this._fullReloadPending = false;
         this._sendMsg(signChange({ reloadPage, onlyPageChanged }));
         onSuccess();
       } catch (err) {

@@ -1,6 +1,5 @@
 import { resolve } from 'path';
 import { cwd } from 'process';
-import { log } from 'util';
 import { DEFAULT_CONFIG, DEFAULT_PORT } from '../src/constants/options.constants';
 import { IPluginOptions } from '../typings/webpack-ext-reloader';
 import { CONFIG, HELP, MANIFEST, NO_PAGE_RELOAD, PORT } from './args.constant';
@@ -9,7 +8,7 @@ import manual from './manual';
 
 export default (args: object) => {
   if (args[HELP]) {
-    log(manual());
+    console.log(manual());
     throw { type: SIG_EXIT, payload: 0 };
   }
 
@@ -29,8 +28,8 @@ export default (args: object) => {
     const webpackConfig = eval('require')(optPath);
     return { webpackConfig, pluginOptions };
   } catch (err) {
-    log(`[Error] Couldn't require the file: ${optPath}`);
-    log(err);
+    console.error(`[Error] Couldn't require the file: ${optPath}`);
+    console.error(err);
     throw { type: SIG_EXIT, payload: 1 };
   }
 };

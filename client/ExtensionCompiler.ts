@@ -1,4 +1,3 @@
-import { log } from 'util';
 import webpack from 'webpack';
 import ExtensionReloaderImpl from '../src/ExtensionReloader';
 import { info } from '../src/utils/logger';
@@ -6,9 +5,9 @@ import { IPluginOptions } from '../typings/webpack-ext-reloader';
 
 export default class ExtensionCompiler {
   private static treatErrors(err) {
-    log(err.stack || err);
+    console.error(err.stack || err);
     if (err.details) {
-      log(err.details);
+      console.error(err.details);
     }
   }
 
