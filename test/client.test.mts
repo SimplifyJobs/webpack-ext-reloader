@@ -248,6 +248,35 @@ describe('the client, running in the extension', () => {
     });
   });
 
+  describe('with Hot Module Replacement on', () => {
+    // webpack then looks for the script element that loaded each entry,
+    // and a content script does not come from one.
+    it('still starts in a content script, and lets its own code run', async () => {
+      await start({ port: 0, hmr: true });
+      await loadConnected(extension!.background(), 'background');
+      const tab = await load(extension!.tab(1), 'content');
+
+      assert.deepEqual(printed(tab, 'log'), ['content'], 'the code of the content script ran');
+
+      await edit('src/content.js', 'console.log("content, edited");');
+      await until(() => extension!.reloads === 1, 'the extension to reload');
+      extension!.shutdown();
+      await loadConnected(extension!.background(), 'background');
+      await until(() => extension!.reloadedTabs.length === 1, 'the tab to reload');
+    });
+
+    it('still fails the way webpack does where there is no extension to fall back on', async () => {
+      await start({ port: 0, hmr: true });
+      const { default: vm } = await import('node:vm');
+      const code = await bundle('injected');
+
+      assert.throws(
+        () => vm.runInContext(code, vm.createContext({ console: { log() {} } })),
+        /Automatic publicPath is not supported in this browser/,
+      );
+    });
+  });
+
   describe('in Firefox', () => {
     const firefox = (manifest: object) => createExtension({ manifest, promises: true });
     const warnings = (context: FakeContext) =>

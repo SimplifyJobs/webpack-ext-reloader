@@ -1,10 +1,18 @@
 import type { ClientConfig } from '../shared/config';
 import { CHANNEL, type ExtensionMessage, type ServerMessage } from '../shared/protocol';
 import { api, invoke } from './api';
-import { log, logBuildErrors } from './log';
 import { warnAboutUpgradedConnections } from './firefox';
+import { createHotUpdater, type HotApi, type HotUpdater } from './hot';
+import { log, logBuildErrors } from './log';
 import { createReloader } from './reload';
 import { connect } from './socket';
+import { refreshStyles } from './styles';
+
+/** A webpack runtime with Hot Module Replacement on, and the build it is at. */
+export interface Hot {
+  api: HotApi;
+  currentHash(): string;
+}
 
 const STALE_RELOAD_KEY = 'webpack-ext-reloader:reloaded-for';
 
@@ -29,15 +37,43 @@ function alreadyReloadedFor(hash: string): boolean {
   }
 }
 
+function forgetStaleReload(): void {
+  try {
+    sessionStorage.removeItem(STALE_RELOAD_KEY);
+  } catch {
+    // See above.
+  }
+}
+
 /**
  * Runs in the pages of the extension: popup, options, side panel, devtools
  * panels, offscreen documents and so on. They can be updated on their own,
  * without reloading the whole extension.
  */
-export function startPage(config: ClientConfig, currentHash: () => string) {
+export function startPage(config: ClientConfig, currentHash: () => string, hot: Hot | undefined) {
   warnAboutUpgradedConnections();
 
   const entries = new Set([config.entry]);
+  const updaters = new Set<HotUpdater>();
+
+  /** The build the page was last told about. */
+  let latest: string | undefined;
+
+  const reload = () => {
+    // Noted for the page to tell, once it is back, whether reloading helped.
+    if (latest !== undefined) {
+      rememberReloadFor(latest);
+    }
+    log.info('Reloading the page');
+    location.reload();
+  };
+
+  const addRuntime = (runtime: Hot | undefined) => {
+    if (runtime) {
+      updaters.add(createHotUpdater(runtime.api, runtime.currentHash, reload));
+    }
+  };
+  addRuntime(hot);
 
   const connection = connect({
     port: config.port,
@@ -48,27 +84,68 @@ export function startPage(config: ClientConfig, currentHash: () => string) {
 
   const reloader = createReloader(connection.send, config.reloadPage);
 
+  /** Applies a build in place when the page can, and reloads it otherwise. */
+  const update = (hash: string) => {
+    if (updaters.size === 0) {
+      reload();
+      return;
+    }
+    for (const updater of updaters) updater.update(hash);
+  };
+
+  function onUpdate(message: Extract<ServerMessage, { type: 'update' }>) {
+    latest = message.hash;
+
+    // The page was loaded from an older build than the latest.
+    if (message.entries === null) {
+      if (alreadyReloadedFor(message.hash)) {
+        log.warn(
+          'This page still runs an older build after reloading. Is the browser loading the extension from the directory webpack writes to?',
+        );
+      } else {
+        reload();
+      }
+      return;
+    }
+
+    forgetStaleReload();
+
+    const codeChanged = message.entries.some((entry) => entries.has(entry));
+    const filesChanged = message.assets.length > 0;
+
+    if (!codeChanged && !filesChanged) {
+      // Nothing to show, but a runtime that follows every build always has
+      // an update to go from when its turn comes.
+      for (const updater of updaters) updater.update(message.hash);
+      return;
+    }
+
+    if (message.stylesOnly && updaters.size === 0) {
+      // Style sheets can be swapped without Hot Module Replacement.
+      if (!refreshStyles(message.hash)) {
+        reload();
+      }
+      return;
+    }
+
+    if (filesChanged) {
+      // Files that are not modules are out of reach of Hot Module Replacement.
+      if (message.stylesOnly && refreshStyles(message.hash)) {
+        if (codeChanged) update(message.hash);
+      } else {
+        reload();
+      }
+      return;
+    }
+
+    update(message.hash);
+  }
+
   function onMessage(message: ServerMessage) {
     switch (message.type) {
-      case 'update': {
-        if (message.entries === null) {
-          if (alreadyReloadedFor(message.hash)) {
-            log.warn(
-              'This page still runs an older build after reloading. Is the browser loading the extension from the directory webpack writes to?',
-            );
-            break;
-          }
-        } else if (message.assets.length === 0 && !message.entries.some((entry) => entries.has(entry))) {
-          break;
-        }
-
-        // Not what decides whether to reload for a change the page is told
-        // about: a file that is only copied changes without the hash changing.
-        rememberReloadFor(message.hash);
-        log.info('Reloading the page');
-        location.reload();
+      case 'update':
+        onUpdate(message);
         break;
-      }
       // Only sent to a page when no background is connected to do it.
       case 'reload':
         void reloader.reload();
@@ -91,6 +168,9 @@ export function startPage(config: ClientConfig, currentHash: () => string) {
   void invoke(api?.runtime, 'sendMessage', wake);
 
   return {
-    add: (entry: string) => void entries.add(entry),
+    add(entry: string, runtime: Hot | undefined) {
+      entries.add(entry);
+      addRuntime(runtime);
+    },
   };
 }

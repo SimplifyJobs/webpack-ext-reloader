@@ -9,8 +9,8 @@ export type Change =
   | { kind: 'initial' }
   /** Something only a reload of the whole extension can pick up has changed. */
   | { kind: 'extension' }
-  /** Only extension pages are concerned, and can update on their own. */
-  | { kind: 'pages'; entries: string[]; assets: string[] }
+  /** Only extension pages are concerned, and can update on their own. `stylesOnly` when it is all style sheets. */
+  | { kind: 'pages'; entries: string[]; assets: string[]; stylesOnly: boolean }
   /** Nothing the extension uses has changed. */
   | { kind: 'none' };
 
@@ -320,7 +320,8 @@ export class ReloadServer {
           );
         }
         for (const page of pages) {
-          this.send(page, { type: 'update', hash, entries: change.entries, assets: change.assets });
+          const { entries, assets, stylesOnly } = change;
+          this.send(page, { type: 'update', hash, entries, assets, stylesOnly });
         }
         break;
       }
@@ -395,7 +396,7 @@ export class ReloadServer {
         this.levelWith.set(client.instance, this.sequence);
       }
     } else if (client.hash !== current) {
-      this.send(client, { type: 'update', hash: current, entries: null, assets: [] });
+      this.send(client, { type: 'update', hash: current, entries: null, assets: [], stylesOnly: false });
     }
   }
 

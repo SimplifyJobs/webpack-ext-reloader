@@ -8,6 +8,7 @@ export const withOptions = new ExtensionReloader({
   port: 9090,
   reloadPage: true,
   keepAlive: false,
+  hmr: true,
   manifest: 'manifest.json',
   entries: {
     background: 'background',

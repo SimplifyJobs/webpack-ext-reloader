@@ -35,8 +35,9 @@ export type ServerMessage =
    * A build that only concerns extension pages. `entries` are the entries
    * whose code changed, or `null` when the page cannot know and has to
    * assume it is concerned. `assets` are the other files that changed.
+   * `stylesOnly` tells that nothing but style sheets changed.
    */
-  | { type: 'update'; hash: string; entries: string[] | null; assets: string[] }
+  | { type: 'update'; hash: string; entries: string[] | null; assets: string[]; stylesOnly: boolean }
   /** The build failed. */
   | { type: 'errors'; errors: string[] };
 

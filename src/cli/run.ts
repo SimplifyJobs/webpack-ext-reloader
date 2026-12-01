@@ -24,6 +24,7 @@ Options:
   --background <entry>        Name of the entry of the background script or service worker
   --content-script <entries>  Names of the entries of the content scripts, separated by commas
   --extension-page <entries>  Names of the entries of the extension pages, separated by commas
+  --hmr                       Update the pages of the extension in place, with Hot Module Replacement
   --no-page-reload            Do not reload the tabs running a content script
   --no-keep-alive             Let the browser stop the service worker when it is idle
   --help                      Show this help
@@ -61,6 +62,7 @@ export function parseArguments(argv: string[]): CliArguments {
         background: { type: 'string' },
         'content-script': { type: 'string' },
         'extension-page': { type: 'string' },
+        hmr: { type: 'boolean' },
         'no-page-reload': { type: 'boolean' },
         'no-keep-alive': { type: 'boolean' },
         help: { type: 'boolean' },
@@ -81,6 +83,7 @@ export function parseArguments(argv: string[]): CliArguments {
     options.port = port;
   }
   if (values.manifest !== undefined) options.manifest = resolve(values.manifest);
+  if (values.hmr) options.hmr = true;
   if (values['no-page-reload']) options.reloadPage = false;
   if (values['no-keep-alive']) options.keepAlive = false;
 

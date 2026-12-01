@@ -4,7 +4,7 @@ import type { Compilation, Compiler, Stats } from 'webpack';
 import { ReloadServer, type Change } from '../server/ReloadServer';
 import { serializeConfig } from '../shared/config';
 import type { EntryRole } from '../shared/protocol';
-import { changedAssets, changedEntries, takeSnapshot, type Snapshot } from './changes';
+import { changedAssets, changedEntries, isStyleSheet, takeSnapshot, type Snapshot } from './changes';
 import { parseManifest, refersTo, type ManifestFiles } from './manifest';
 import {
   resolveOptions,
@@ -324,7 +324,7 @@ class Session {
 
   private classify(previous: Snapshot, next: Snapshot, manifestChanged: boolean): Change {
     const stated = this.options.entries;
-    const entries = changedEntries(previous, next).filter((name) => !stated || stated.has(name));
+    const entries = changedEntries(previous, next).filter(({ name }) => !stated || stated.has(name));
     const assets = changedAssets(previous, next);
     const { background = [], content = [], contentStyles = [] } = this.manifestFiles ?? {};
     // The scripts of the manifest are not always built: they can be copied as they are too.
@@ -335,16 +335,64 @@ class Session {
     const needsExtensionReload =
       manifestChanged ||
       assets.some((file) => file === MANIFEST || LOCALES.test(file) || refersTo(loadedWithExtension, file)) ||
-      entries.some((name) => this.roleOf(name, filesOf(name)) !== 'page');
+      entries.some(({ name }) => this.roleOf(name, filesOf(name)) !== 'page');
 
     if (needsExtensionReload) {
       return { kind: 'extension' };
     }
     if (entries.length > 0 || assets.length > 0) {
-      return { kind: 'pages', entries, assets };
+      return {
+        kind: 'pages',
+        entries: entries.map(({ name }) => name),
+        assets,
+        stylesOnly: entries.every(({ stylesOnly }) => stylesOnly) && assets.every(isStyleSheet),
+      };
     }
     return { kind: 'none' };
   }
+}
+
+/**
+ * Hot Module Replacement makes every entry work out where the files of the
+ * build are, to fetch its updates from there. By default webpack reads it
+ * off the script element that loaded the entry, and throws when there is
+ * none, which is the case of a content script on a page without scripts of
+ * its own. The content script would then fail to start for the sake of
+ * updates it can never receive.
+ *
+ * This gives webpack the root of the extension to fall back on, instead of
+ * throwing, when the code runs in an extension.
+ */
+function keepPublicPathFromThrowing(compiler: Compiler): void {
+  const { publicPath } = compiler.webpack.RuntimeGlobals;
+
+  compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
+    compilation.hooks.runtimeModule.tap(PLUGIN_NAME, (module) => {
+      if (module.name !== 'publicPath') {
+        return;
+      }
+
+      const generate = module.generate.bind(module);
+
+      module.generate = () => {
+        const source = generate();
+
+        if (source === null) {
+          return source;
+        }
+
+        return [
+          'try {',
+          source,
+          '} catch (error) {',
+          '\tvar extension = typeof browser !== "undefined" && browser.runtime ? browser : typeof chrome !== "undefined" ? chrome : undefined;',
+          '\tif (!extension || !extension.runtime || !extension.runtime.getURL) throw error;',
+          `\t${publicPath} = extension.runtime.getURL("/");`,
+          '}',
+        ].join('\n');
+      };
+    });
+  });
 }
 
 /**
@@ -367,6 +415,16 @@ class ExtensionReloader {
     if (compiler.options.mode !== 'development') {
       logger.log('Not running: the mode of the build is not `development`.');
       return;
+    }
+
+    if (this.options.hmr) {
+      const { HotModuleReplacementPlugin } = compiler.webpack;
+
+      // Applying it twice makes webpack fail, and the configuration may have it already.
+      if (!compiler.options.plugins.some((plugin) => plugin instanceof HotModuleReplacementPlugin)) {
+        new HotModuleReplacementPlugin().apply(compiler);
+      }
+      keepPublicPathFromThrowing(compiler);
     }
 
     new Session(compiler, this.options, logger);

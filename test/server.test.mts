@@ -366,7 +366,7 @@ describe('ReloadServer', () => {
     it('leaves a background alone when what it missed only concerned pages', async () => {
       const port = await start();
       server!.publish({ hash: 'h1', change: { kind: 'initial' } });
-      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [] } });
+      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [], stylesOnly: false } });
 
       const background = await connect(port, { hash: 'h1' });
       await settle();
@@ -410,11 +410,17 @@ describe('ReloadServer', () => {
     it('tells a page that loaded an older build to catch up', async () => {
       const port = await start();
       server!.publish({ hash: 'h1', change: { kind: 'initial' } });
-      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [] } });
+      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [], stylesOnly: false } });
 
       const page = await connect(port, { role: 'page', hash: 'h1' });
 
-      assert.deepEqual(await page.next('update'), { type: 'update', hash: 'h2', entries: null, assets: [] });
+      assert.deepEqual(await page.next('update'), {
+        type: 'update',
+        hash: 'h2',
+        entries: null,
+        assets: [],
+        stylesOnly: false,
+      });
     });
 
     it('gives up, and says why, when reloading does not bring the extension up to date', async () => {
@@ -457,13 +463,17 @@ describe('ReloadServer', () => {
       const background = await connect(port, { hash: 'h1' });
       const page = await connect(port, { role: 'page', hash: 'h1' });
 
-      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: ['popup.html'] } });
+      server!.publish({
+        hash: 'h2',
+        change: { kind: 'pages', entries: ['popup'], assets: ['popup.css'], stylesOnly: true },
+      });
 
       assert.deepEqual(await page.next('update'), {
         type: 'update',
         hash: 'h2',
         entries: ['popup'],
-        assets: ['popup.html'],
+        assets: ['popup.css'],
+        stylesOnly: true,
       });
       await settle();
       assert.deepEqual(background.received, []);
@@ -520,7 +530,13 @@ describe('ReloadServer', () => {
 
       server!.publish({ hash: 'h1', change: { kind: 'none' } });
 
-      assert.deepEqual(await page.next('update'), { type: 'update', hash: 'h1', entries: null, assets: [] });
+      assert.deepEqual(await page.next('update'), {
+        type: 'update',
+        hash: 'h1',
+        entries: null,
+        assets: [],
+        stylesOnly: false,
+      });
       await background.next('reload');
       await settle();
       assert.deepEqual(before.received, [{ type: 'errors', errors: ['Module not found'] }]);
@@ -532,11 +548,11 @@ describe('ReloadServer', () => {
       server!.fail(['Module not found']);
       const page = await connect(port, { role: 'page', hash: 'broken' });
 
-      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [] } });
+      server!.publish({ hash: 'h2', change: { kind: 'pages', entries: ['popup'], assets: [], stylesOnly: false } });
       await page.next('update');
       await settle();
 
-      assert.deepEqual(page.received, [{ type: 'update', hash: 'h2', entries: null, assets: [] }]);
+      assert.deepEqual(page.received, [{ type: 'update', hash: 'h2', entries: null, assets: [], stylesOnly: false }]);
     });
   });
 

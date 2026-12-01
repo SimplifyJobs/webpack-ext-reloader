@@ -9,6 +9,7 @@ describe('resolveOptions', () => {
       strictPort: false,
       reloadPage: true,
       keepAlive: true,
+      hmr: false,
       manifest: undefined,
       entries: undefined,
     });
@@ -90,6 +91,7 @@ describe('resolveOptions', () => {
       ['a port out of range', { port: 70000 }, /`port` must be an integer/],
       ['a reloadPage that is not a boolean', { reloadPage: 'yes' }, /`reloadPage` must be a boolean/],
       ['a keepAlive that is not a boolean', { keepAlive: 1 }, /`keepAlive` must be a boolean/],
+      ['an hmr that is not a boolean', { hmr: 'yes' }, /`hmr` must be a boolean/],
       ['a manifest that is not a path', { manifest: {} }, /`manifest` must be the path/],
       ['an unknown option', { reload: true }, /unknown option `reload`/],
       ['an unknown kind of entry', { entries: { popup: 'popup' } }, /unknown entry kind `popup`/],

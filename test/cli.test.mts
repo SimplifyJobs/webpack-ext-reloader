@@ -67,6 +67,7 @@ describe('the command line', () => {
         '9100',
         '--manifest',
         'src/manifest.json',
+        '--hmr',
         '--no-page-reload',
         '--no-keep-alive',
       ]);
@@ -75,6 +76,7 @@ describe('the command line', () => {
       assert.deepEqual(options, {
         port: 9100,
         manifest: resolve('src/manifest.json'),
+        hmr: true,
         reloadPage: false,
         keepAlive: false,
       });
@@ -206,6 +208,7 @@ describe('the command line', () => {
         '--background',
         '--content-script',
         '--extension-page',
+        '--hmr',
       ]) {
         assert.ok(stdout.includes(option), `mentions ${option}`);
       }

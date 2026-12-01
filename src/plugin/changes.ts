@@ -13,11 +13,23 @@ export interface Snapshot {
 
 export interface EntrySnapshot {
   modules: Map<string, string>;
+  /** The modules that are style sheets, among the ones above. */
+  styles: Set<string>;
   files: string[];
+}
+
+export interface ChangedEntry {
+  name: string;
+  /** Whether style sheets are all that changed in it. */
+  stylesOnly: boolean;
 }
 
 /** The type webpack gives the modules of its own runtime. */
 const RUNTIME_MODULE = 'runtime';
+
+/** Style sheets that end up in a file of their own, whether webpack or mini-css-extract-plugin handles them. */
+const isStyleModule = (module: Module) => module.type.startsWith('css');
+const STYLE_SHEET = /\.css$/;
 
 /** Files webpack writes that are never loaded by the extension as such. */
 const IGNORED_ASSET = /(?:\.map|\.hot-update\.(?:json|js|mjs)|\.LICENSE\.txt)$/;
@@ -41,6 +53,7 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
 
   for (const [name, entrypoint] of compilation.entrypoints) {
     const modules = new Map<string, string>();
+    const styles = new Set<string>();
     const visited = new Set<ChunkGroup>();
 
     // Includes what the entry only loads on demand: it is its code too.
@@ -55,6 +68,7 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
           // The runtime is where the hash of the build ends up, see above.
           if (module.type !== RUNTIME_MODULE) {
             modules.set(module.identifier(), moduleHash(compilation, module, chunk));
+            if (isStyleModule(module)) styles.add(module.identifier());
           }
         }
       }
@@ -64,7 +78,7 @@ function entriesOf(compilation: Compilation): Map<string, EntrySnapshot> {
     };
     visit(entrypoint);
 
-    entries.set(name, { modules, files: entrypoint.getFiles().filter((file) => !IGNORED_ASSET.test(file)) });
+    entries.set(name, { modules, styles, files: entrypoint.getFiles().filter((file) => !IGNORED_ASSET.test(file)) });
   }
 
   return entries;
@@ -116,30 +130,39 @@ export function takeSnapshot(compilation: Compilation): Snapshot {
   return { entries: entriesOf(compilation), assets: assetsOf(compilation) };
 }
 
-function sameModules(a: Map<string, string>, b: Map<string, string>): boolean {
-  if (a.size !== b.size) {
-    return false;
+/** The modules that are not the same in two versions of an entry, whichever side they are on. */
+function differingModules(before: Map<string, string>, after: Map<string, string>): string[] {
+  const differing = [...after]
+    .filter(([identifier, hash]) => before.get(identifier) !== hash)
+    .map(([identifier]) => identifier);
+
+  for (const identifier of before.keys()) {
+    if (!after.has(identifier)) differing.push(identifier);
   }
-  for (const [identifier, hash] of a) {
-    if (b.get(identifier) !== hash) {
-      return false;
-    }
-  }
-  return true;
+
+  return differing;
 }
 
-/** Names of the entries whose code differs between two builds, the ones that are gone included. */
-export function changedEntries(previous: Snapshot, next: Snapshot): string[] {
-  const changed: string[] = [];
+/** The entries whose code differs between two builds, the ones that are gone included. */
+export function changedEntries(previous: Snapshot, next: Snapshot): ChangedEntry[] {
+  const changed: ChangedEntry[] = [];
 
   for (const [name, entry] of next.entries) {
     const before = previous.entries.get(name);
-    if (!before || !sameModules(before.modules, entry.modules)) {
-      changed.push(name);
+
+    if (!before) {
+      changed.push({ name, stylesOnly: false });
+      continue;
+    }
+
+    const differing = differingModules(before.modules, entry.modules);
+    if (differing.length > 0) {
+      const isStyle = (identifier: string) => entry.styles.has(identifier) || before.styles.has(identifier);
+      changed.push({ name, stylesOnly: differing.every(isStyle) });
     }
   }
   for (const name of previous.entries.keys()) {
-    if (!next.entries.has(name)) changed.push(name);
+    if (!next.entries.has(name)) changed.push({ name, stylesOnly: false });
   }
 
   return changed;
@@ -155,3 +178,5 @@ export function changedAssets(previous: Snapshot, next: Snapshot): string[] {
 
   return changed;
 }
+
+export const isStyleSheet = (file: string) => STYLE_SHEET.test(file);

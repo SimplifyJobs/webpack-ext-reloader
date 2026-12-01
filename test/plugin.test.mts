@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import type { Configuration } from 'webpack';
 import { connectContext, ORIGIN, type FakeContext } from './helpers/extension.mts';
@@ -386,6 +386,110 @@ describe('ExtensionReloader', () => {
       // Stated as a content script.
       await edit('src/popup.js', 'console.log("popup, edited");');
       await background.next('reload');
+    });
+  });
+
+  describe('style sheets', () => {
+    const MiniCssExtractPlugin = require('mini-css-extract-plugin');
+    const withStyles: Configuration = {
+      module: { rules: [{ test: /\.css$/, use: [MiniCssExtractPlugin.loader, 'css-loader'] }] },
+      // The project is in a temporary directory, without dependencies of its own.
+      resolveLoader: { modules: [resolve(import.meta.dirname, '../node_modules')] },
+      plugins: [new MiniCssExtractPlugin(), copy('static.css')],
+    };
+    const files = {
+      ...FILES,
+      'static.css': 'h1 { color: red; }',
+      'src/popup.css': 'body { color: red; }',
+      'src/popup.js': 'import "./popup.css"; console.log("popup");',
+    };
+
+    it('are told apart when they are all that changed in a page', async () => {
+      await start({ port: 0 }, withStyles, files);
+      const page = await connect('page');
+
+      await edit('src/popup.css', 'body { color: blue; }');
+
+      const update = await page.next('update');
+      assert.deepEqual(update.entries, ['popup']);
+      assert.equal(update.stylesOnly, true);
+    });
+
+    it('are told apart when they are files copied as they are', async () => {
+      await start({ port: 0 }, withStyles, files);
+      const page = await connect('page');
+
+      await edit('static.css', 'h1 { color: blue; }');
+
+      const update = await page.next('update');
+      assert.deepEqual(update.assets, ['static.css']);
+      assert.equal(update.stylesOnly, true);
+    });
+
+    it('are not all that changed when code changed too', async () => {
+      await start({ port: 0 }, withStyles, files);
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'import "./popup.css"; console.log("popup, edited");');
+      assert.equal((await page.next('update')).stylesOnly, false);
+
+      await edit('popup.html', '<script src="popup.js"></script><p>edited</p>');
+      assert.equal((await page.next('update')).stylesOnly, false);
+    });
+  });
+
+  describe('Hot Module Replacement', () => {
+    const HMR_RUNTIME = 'webpack/runtime/hot module replacement';
+
+    it('is left off unless asked for', async () => {
+      await start();
+
+      assert.ok(!(await output('popup.js')).includes(HMR_RUNTIME));
+    });
+
+    it('is turned on by the `hmr` option', async () => {
+      await start({ port: 0, hmr: true });
+
+      assert.ok((await output('popup.js')).includes(HMR_RUNTIME));
+    });
+
+    it('is not turned on twice when the configuration already has it', async () => {
+      const { default: webpack } = await import('webpack');
+      await start({ port: 0, hmr: true }, { plugins: [new webpack.HotModuleReplacementPlugin()] });
+
+      assert.ok((await output('popup.js')).includes(HMR_RUNTIME));
+      assert.equal(build!.stats.at(-1)!.hasErrors(), false);
+    });
+
+    it('still tells pages from the rest, although it rewrites every entry on every build', async () => {
+      await start({ port: 0, hmr: true });
+      const background = await connect();
+      const page = await connect('page');
+
+      await edit('src/popup.js', 'import "./shared.js"; console.log("popup, edited"); import("./lazy.js");');
+
+      assert.deepEqual((await page.next('update')).entries, ['popup']);
+      assert.deepEqual(background.received, [], 'the extension keeps running');
+
+      await edit('src/background.js', 'console.log("background, edited");');
+      await background.next('reload');
+    });
+
+    it('gives webpack the root of the extension to fall back on, to find its files', async () => {
+      await start({ port: 0, hmr: true });
+      const bundle = await output('content.js');
+
+      assert.match(bundle, /catch \(error\) \{[\s\S]*__webpack_require__\.p = extension\.runtime\.getURL\("\/"\);/);
+    });
+
+    it('writes the updates the pages ask for', async () => {
+      const { project } = await start({ port: 0, hmr: true });
+      const before = build!.stats.at(-1)!.hash;
+
+      await edit('src/popup.js', 'import "./shared.js"; console.log("popup, edited"); import("./lazy.js");');
+
+      const manifest = JSON.parse(await project.read(`dist/popup.${before}.hot-update.json`));
+      assert.deepEqual(manifest.c, ['popup']);
     });
   });
 

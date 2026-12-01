@@ -1,16 +1,19 @@
 import { parseConfig } from '../shared/config';
 import { startBackground } from './background';
 import { startContent } from './content';
-import { startPage } from './page';
+import type { HotApi } from './hot';
+import { startPage, type Hot } from './page';
 import { detectRole } from './role';
 
-// Both are replaced by webpack when it bundles this module in the extension.
+// These are replaced by webpack when it bundles this module in the extension.
 declare const __resourceQuery: string;
 declare const __webpack_hash__: string;
+/** Only there when the build has Hot Module Replacement on. */
+declare const module: { hot?: HotApi };
 
 interface Client {
-  /** Another entry running in the same context. */
-  add(entry: string): void;
+  /** Another entry running in the same context, with the runtime it belongs to. */
+  add(entry: string, hot: Hot | undefined): void;
 }
 
 /**
@@ -23,10 +26,13 @@ const KEY = Symbol.for('webpack-ext-reloader');
 const scope = globalThis as unknown as Record<symbol, Client | undefined>;
 
 function start(): void {
+  const currentHash = () => __webpack_hash__;
+  // Each entry may come with a webpack runtime of its own, which only it can ask to update.
+  const hot = module.hot && { api: module.hot, currentHash };
   const client = scope[KEY];
 
   if (client) {
-    client.add(parseConfig(__resourceQuery).entry);
+    client.add(parseConfig(__resourceQuery).entry, hot);
     return;
   }
 
@@ -38,7 +44,6 @@ function start(): void {
   }
 
   const config = parseConfig(__resourceQuery);
-  const currentHash = () => __webpack_hash__;
 
   switch (role) {
     case 'background':
@@ -48,7 +53,7 @@ function start(): void {
       scope[KEY] = startContent(config);
       break;
     case 'page':
-      scope[KEY] = startPage(config, currentHash);
+      scope[KEY] = startPage(config, currentHash, hot);
       break;
   }
 }

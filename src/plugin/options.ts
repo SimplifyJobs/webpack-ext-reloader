@@ -34,6 +34,12 @@ export interface PluginOptions {
    */
   entries?: EntriesOption;
   /**
+   * Whether to update the pages of the extension in place, through webpack's
+   * Hot Module Replacement, instead of reloading them. Defaults to `false`.
+   * A page still reloads when nothing in it accepts the update.
+   */
+  hmr?: boolean;
+  /**
    * Whether to keep a Manifest V3 service worker alive while it is connected
    * to the reload server, so that it does not miss a build. Defaults to
    * `true`. Turn it off to see how the extension copes with its worker being
@@ -48,6 +54,7 @@ export interface ResolvedOptions {
   strictPort: boolean;
   reloadPage: boolean;
   keepAlive: boolean;
+  hmr: boolean;
   manifest: string | undefined;
   /** Role of each entry, when they were stated through `entries`. */
   entries: Map<string, EntryRole> | undefined;
@@ -61,7 +68,7 @@ const DEFAULT_ENTRIES = {
   extensionPage: 'popup',
 } satisfies EntriesOption;
 
-const KNOWN_OPTIONS = ['port', 'reloadPage', 'manifest', 'entries', 'keepAlive'];
+const KNOWN_OPTIONS = ['port', 'reloadPage', 'manifest', 'entries', 'keepAlive', 'hmr'];
 const KNOWN_ENTRIES = ['background', 'contentScript', 'extensionPage'];
 
 const fail = (message: string): never => {
@@ -121,7 +128,7 @@ export function resolveOptions(options: PluginOptions = {}): ResolvedOptions {
   }
   checkKeys(options, KNOWN_OPTIONS, 'option');
 
-  const { port, reloadPage, manifest, entries, keepAlive } = options;
+  const { port, reloadPage, manifest, entries, keepAlive, hmr } = options;
 
   if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port <= 65535)) {
     fail('`port` must be an integer between 0 and 65535.');
@@ -131,6 +138,9 @@ export function resolveOptions(options: PluginOptions = {}): ResolvedOptions {
   }
   if (keepAlive !== undefined && typeof keepAlive !== 'boolean') {
     fail('`keepAlive` must be a boolean.');
+  }
+  if (hmr !== undefined && typeof hmr !== 'boolean') {
+    fail('`hmr` must be a boolean.');
   }
   // `null` is accepted as "not set": version 1 let it through, and its CLI passed it.
   if (manifest !== undefined && manifest !== null && typeof manifest !== 'string') {
@@ -142,6 +152,7 @@ export function resolveOptions(options: PluginOptions = {}): ResolvedOptions {
     strictPort: port !== undefined,
     reloadPage: reloadPage ?? true,
     keepAlive: keepAlive ?? true,
+    hmr: hmr ?? false,
     manifest: manifest ?? undefined,
     entries: entries === undefined || entries === null ? undefined : resolveEntries(entries),
   };
