@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { createServer, type AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { loadConfigurations, parseArguments, UsageError, withReloader, withReloaders } from '../dist/cli/run.js';
@@ -127,6 +128,16 @@ describe('the command line', () => {
         [9100, 9101, 9102],
       );
 
+      assert.throws(
+        () => withReloaders([{}, {}], { port: 65535 }),
+        (error: Error) => {
+          assert.ok(error instanceof UsageError);
+          assert.match(error.message, /Use 65534 or less/);
+          return true;
+        },
+      );
+      assert.equal(optionsOf(withReloaders([{}, {}], { port: 65534 })[1]!).port, 65535);
+
       // Left to the plugin otherwise, which moves on from a port that is taken.
       for (const config of withReloaders([{}, {}], {})) {
         assert.equal(optionsOf(config).port, 9090);
@@ -159,10 +170,24 @@ describe('the command line', () => {
       assert.deepEqual(await names('list.cjs'), ['first', 'second']);
     });
 
-    it('is asked for clearly when it cannot be loaded', async () => {
+    it('is asked for clearly when it is not there', async () => {
       await assert.rejects(loadConfigurations('/nowhere/webpack.config.js'), (error: Error) => {
         assert.ok(error instanceof UsageError);
-        assert.match(error.message, /Could not load the webpack configuration at \/nowhere\/webpack\.config\.js/);
+        assert.match(error.message, /There is no webpack configuration at \/nowhere\/webpack\.config\.js/);
+        return true;
+      });
+    });
+
+    it('keeps the error of a configuration that fails, with where it happened', async () => {
+      project = await createProject({
+        'broken.cjs': 'const plugins = undefined;\nmodule.exports = { plugins: plugins.concat() };',
+      });
+      const file = join(project.dir, 'broken.cjs');
+
+      await assert.rejects(loadConfigurations(file), (error: Error) => {
+        assert.ok(!(error instanceof UsageError), 'the arguments are not what is wrong');
+        assert.ok(error.message.includes(`Could not load the webpack configuration at ${file}`));
+        assert.match(String((error.cause as Error).stack), /broken\.cjs:2/);
         return true;
       });
     });
@@ -223,6 +248,33 @@ describe('the command line', () => {
       assert.match(stderr, /\[webpack-ext-reloader\] Listening on ws:\/\/localhost:\d+/);
       assert.match(stdout, /compiled successfully/);
       assert.match(await project.read('dist/background.js'), /client\.js\?entry=background/);
+    });
+
+    it('fails, instead of watching on, when webpack cannot build at all', async () => {
+      project = await createProject({
+        'src/background.js': 'console.log("background");',
+        'webpack.config.js': `
+          module.exports = {
+            context: __dirname,
+            entry: { background: './src/background.js' },
+            output: { path: __dirname + '/dist' },
+            devtool: false,
+          };
+        `,
+      });
+      // The port that is asked for is taken.
+      const taken = createServer();
+      await new Promise<void>((resolve) => taken.listen(0, '127.0.0.1', resolve));
+      const { port } = taken.address() as AddressInfo;
+
+      try {
+        const { code, stderr } = await cli(['--port', String(port)], { cwd: project.dir });
+
+        assert.equal(code, 1);
+        assert.match(stderr, new RegExp(`Port ${port} is already in use`));
+      } finally {
+        await new Promise((resolve) => taken.close(resolve));
+      }
     });
   });
 });

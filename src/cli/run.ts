@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -7,6 +7,7 @@ import { ExtensionReloader } from '../plugin/ExtensionReloader';
 import { DEFAULT_PORT, type EntriesOption, type PluginOptions } from '../plugin/options';
 
 const DEFAULT_CONFIG = 'webpack.config.js';
+const MAX_PORT = 65535;
 
 export const USAGE = `
 Usage:
@@ -74,8 +75,8 @@ export function parseArguments(argv: string[]): CliArguments {
 
   if (values.port !== undefined) {
     const port = Number(values.port);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
-      throw new UsageError(`--port expects a number between 0 and 65535, got "${values.port}".`);
+    if (!Number.isInteger(port) || port < 0 || port > MAX_PORT) {
+      throw new UsageError(`--port expects a number between 0 and ${MAX_PORT}, got "${values.port}".`);
     }
     options.port = port;
   }
@@ -104,10 +105,16 @@ export async function loadConfigurations(path: string): Promise<Configuration[]>
   const file = resolve(path);
   let loaded: { default?: ConfigExport } | ConfigExport;
 
+  if (!existsSync(file)) {
+    throw new UsageError(`There is no webpack configuration at ${file}.`);
+  }
+
   try {
     loaded = (await import(pathToFileURL(file).href)) as { default?: ConfigExport };
   } catch (error) {
-    throw new UsageError(`Could not load the webpack configuration at ${file}:\n${(error as Error).message}`);
+    // The configuration is code, and failed as such: what went wrong, and
+    // where, is in the error it threw, which is kept whole.
+    throw new Error(`Could not load the webpack configuration at ${file}`, { cause: error });
   }
 
   let config = ('default' in loaded && loaded.default !== undefined ? loaded.default : loaded) as ConfigExport;
@@ -137,6 +144,13 @@ export function withReloader(config: Configuration, options: PluginOptions): Con
  * one after the previous configuration's.
  */
 export function withReloaders(configurations: Configuration[], options: PluginOptions): Configuration[] {
+  if (options.port && options.port + configurations.length - 1 > MAX_PORT) {
+    throw new UsageError(
+      `--port ${options.port} leaves no port for each of the ${configurations.length} configurations: ` +
+        `the last one would get ${options.port + configurations.length - 1}. Use ${MAX_PORT - configurations.length + 1} or less.`,
+    );
+  }
+
   return configurations.map((config, index) =>
     withReloader(config, options.port ? { ...options, port: options.port + index } : options),
   );
@@ -161,11 +175,19 @@ export async function run(argv: string[]): Promise<void> {
   const configurations = withReloaders(await loadConfigurations(config), options);
   const compiler = webpack(configurations);
 
+  const stop = (code: number) => (watching ? watching.close(() => process.exit(code)) : process.exit(code));
+
   const watching = compiler.watch(
     configurations.map((item) => item.watchOptions ?? {}),
     (error: Error | null | undefined, stats: Stats | MultiStats | undefined) => {
       if (error) {
+        // Not a build that failed, which is reported with the rest and can
+        // be fixed by the next change: webpack could not build at all, as
+        // when the port that was asked for is taken. Watching on would
+        // only look as if it worked.
         console.error(error.stack ?? error);
+        process.exitCode = 1;
+        setImmediate(() => stop(1));
         return;
       }
       if (stats) {
@@ -174,7 +196,6 @@ export async function run(argv: string[]): Promise<void> {
     },
   );
 
-  const stop = () => (watching ? watching.close(() => process.exit(0)) : process.exit(0));
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  process.once('SIGINT', () => stop(0));
+  process.once('SIGTERM', () => stop(0));
 }
