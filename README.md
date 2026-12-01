@@ -23,7 +23,7 @@ A webpack plugin that reloads your browser extension as you edit it. Manifest V3
 Run webpack in watch mode, load the output directory in your browser once, and keep editing:
 
 - **Nothing to configure.** The plugin reads the `manifest.json` of your build to tell the background, the content scripts and the pages of the extension apart.
-- **Reloads no more than it has to.** A change to the popup reloads the popup. A change to a content script reloads the extension, and then the tabs that script runs in. A change to a style sheet is applied without reloading anything.
+- **Reloads no more than it has to.** A change to the popup reloads the popup. A change to a content script reloads the extension, and then the tabs that script runs in. A change to a style sheet of a page is applied to it without a reload.
 - **Hot Module Replacement for your pages**, if you want it: the popup, the options and the other pages of the extension are updated in place and keep their state, which is also what makes React Fast Refresh work.
 - **Made for Manifest V3.** The service worker stays connected while you work, and catches up by itself after the browser stopped it.
 - **Stays out of your way.** It does not touch the messages your extension sends, does not add errors to the extensions page when webpack is not running, and does nothing at all outside development.
@@ -170,7 +170,15 @@ The background and the content scripts cannot be updated this way: browsers only
 
 ### Style sheets
 
-A change that only touches style sheets does not reload a page, with or without `hmr`: the page loads its style sheets again, and nothing else. This applies to the style sheets a page loads with a `<link>`, which is what `mini-css-extract-plugin` and copied `.css` files give you. A page without any reloads instead. Styles that are part of a script, as `style-loader` makes them, need `hmr` to be applied in place.
+A page whose style sheets changed, and nothing else, is not reloaded, with or without `hmr`: it loads its style sheets again and keeps its state.
+
+This covers the style sheets a page loads with a `<link>` from the extension itself, which is what `mini-css-extract-plugin` and copied `.css` files give you. A few cases are more than a change to a style sheet, and reload the page unless `hmr` can update it in place:
+
+- styles that are part of a script, as `style-loader` makes them;
+- CSS Modules, when the change reaches the class names scripts get from them;
+- style sheets named after their content, as a change gives them a new name.
+
+A page that loads no style sheet of the extension reloads as well.
 
 The style sheets the manifest gives a content script are another matter: the browser injects them itself, and only reads them again when the extension reloads.
 
