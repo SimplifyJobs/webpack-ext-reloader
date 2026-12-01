@@ -519,6 +519,39 @@ describe('ExtensionReloader', () => {
       assert.equal(build!.stats.at(-1)!.hasErrors(), false);
     });
 
+    it('is not held back by what a build that does not watch left in the cache, nor the other way round', async () => {
+      // Webpack can keep the modules it has read from one run to the next,
+      // and does not read them the same way with Hot Module Replacement on.
+      const accepting = /module\.hot\.accept\(/;
+      const files = {
+        ...FILES,
+        'src/popup.js': 'import "./shared.js"; if (module.hot) module.hot.accept("./shared.js", () => {});',
+      };
+      project = await createProject(files);
+      const config = () =>
+        configure(project!, {
+          entry: ENTRIES,
+          cache: { type: 'filesystem', cacheDirectory: join(project!.dir, '.cache') },
+          // By content: the files are too recent for webpack to trust when they were written.
+          snapshot: { module: { hash: true }, resolve: { hash: true } },
+          plugins: [copy('manifest.json'), new ExtensionReloader({ port: 0, hmr: true })],
+        });
+
+      assert.deepEqual((await runOnce(config())).errors, []);
+      assert.doesNotMatch(await output('popup.js'), accepting);
+
+      build = await watch(config());
+      assert.match(await output('popup.js'), accepting, 'read again, to take updates');
+      await build.close();
+      build = undefined;
+
+      assert.deepEqual((await runOnce(config())).errors, []);
+      assert.doesNotMatch(await output('popup.js'), accepting, 'and again, to do without');
+
+      build = await watch(config());
+      assert.match(await output('popup.js'), accepting);
+    });
+
     it('still tells pages from the rest, although it rewrites every entry on every build', async () => {
       await start({ port: 0, hmr: true });
       const background = await connect();

@@ -405,6 +405,8 @@ function enableHotModuleReplacement(compiler: Compiler): void {
   // HotModuleReplacementPlugin asks for this unless the configuration says
   // otherwise, which can only be told now: webpack fills the defaults in next.
   const strictErrorHandlingUnset = compiler.options.output.strictModuleErrorHandling === undefined;
+  // Applying it twice makes webpack fail, and the configuration may have it already.
+  const alreadyThere = compiler.options.plugins.some((plugin) => plugin instanceof HotModuleReplacementPlugin);
   let enabled = false;
 
   compiler.hooks.watchRun.tap(PLUGIN_NAME, () => {
@@ -413,14 +415,64 @@ function enableHotModuleReplacement(compiler: Compiler): void {
     }
     enabled = true;
 
-    // Applying it twice makes webpack fail, and the configuration may have it already.
-    if (!compiler.options.plugins.some((plugin) => plugin instanceof HotModuleReplacementPlugin)) {
+    if (!alreadyThere) {
       if (strictErrorHandlingUnset) {
         compiler.options.output.strictModuleErrorHandling = true;
       }
       new HotModuleReplacementPlugin().apply(compiler);
     }
     keepPublicPathFromThrowing(compiler);
+  });
+
+  // With the plugin in the configuration, every build has it, and reads the modules the same way.
+  if (!alreadyThere) {
+    keepCachedModulesApart(compiler, () => enabled);
+  }
+}
+
+/** Where a module says, in what webpack caches of it, that it was read with Hot Module Replacement on. */
+const READ_HOT = 'webpackExtReloaderHot';
+
+/**
+ * Webpack does not read a module the same way with Hot Module Replacement
+ * on: that is when it finds out which updates the module accepts. With a
+ * cache that outlives the process, it also keeps what it read from one run
+ * to the next, and older versions do not tell the two ways apart.
+ *
+ * As this plugin only turns Hot Module Replacement on when watching, a
+ * build that does not watch would hand its modules over to the next one
+ * that does, which would then never update them in place. The other way
+ * round, a build that does not watch would get modules it cannot make
+ * anything of. So each module is marked with how it was read, and read
+ * again when that is not how the build at hand needs it.
+ */
+function keepCachedModulesApart(compiler: Compiler, isHot: () => boolean): void {
+  const { NormalModule } = compiler.webpack;
+  const wasReadHot = (module: { buildInfo?: object }) =>
+    Boolean((module.buildInfo as Record<string, unknown> | undefined)?.[READ_HOT]);
+
+  compiler.hooks.compilation.tap(PLUGIN_NAME, (compilation) => {
+    // Child compilers inherit this hook, but not Hot Module Replacement.
+    if (compilation.compiler !== compiler) {
+      return;
+    }
+
+    const hooks = NormalModule.getCompilationHooks(compilation);
+
+    hooks.beforeSnapshot.tap(PLUGIN_NAME, (module) => {
+      if (isHot() && module.buildInfo) {
+        (module.buildInfo as Record<string, unknown>)[READ_HOT] = true;
+      }
+    });
+    // Only asked about the modules webpack would otherwise take from the cache.
+    hooks.needBuild.tapAsync(PLUGIN_NAME, (module, _context, callback) => {
+      if (wasReadHot(module) !== isHot()) {
+        callback(null, true);
+      } else {
+        // Left to whatever else has a say.
+        callback();
+      }
+    });
   });
 }
 

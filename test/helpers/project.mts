@@ -195,15 +195,17 @@ export async function watch(config: Configuration): Promise<Build> {
 }
 
 /** Runs webpack once, without watching. */
-export function runOnce(config: Configuration | Configuration[]): Promise<{ logs: LogEntry[] }> {
+export function runOnce(config: Configuration | Configuration[]): Promise<{ logs: LogEntry[]; errors: string[] }> {
   const compiler = webpack(config as Configuration)! as Compiler | MultiCompiler;
   const logs: LogEntry[] = [];
 
   for (const child of 'compilers' in compiler ? compiler.compilers : [compiler]) capture(child, logs);
 
   return new Promise((resolve, reject) => {
-    compiler.run((error) => {
-      compiler.close((closeError) => (error || closeError ? reject(error ?? closeError) : resolve({ logs })));
+    compiler.run((error, stats) => {
+      const errors = (stats?.toJson({ all: false, errors: true }).errors ?? []).map(({ message }) => message);
+
+      compiler.close((closeError) => (error || closeError ? reject(error ?? closeError) : resolve({ logs, errors })));
     });
   });
 }
