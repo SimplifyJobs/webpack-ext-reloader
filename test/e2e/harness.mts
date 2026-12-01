@@ -276,7 +276,14 @@ export interface LoadedInFirefox {
 
 /** Starts Firefox with the extension installed as a temporary add-on, as `about:debugging` does. */
 export async function loadInFirefox(executablePath: string, extension: string): Promise<LoadedInFirefox> {
-  const browser = await puppeteer.launch({ browser: 'firefox', executablePath, headless: true });
+  const browser = await puppeteer.launch({
+    browser: 'firefox',
+    executablePath,
+    headless: true,
+    // Firefox can take longer than the default of 30 seconds to start, on a
+    // machine that is running the tests of Chrome at the same time.
+    timeout: 120_000,
+  });
 
   return prepare(browser, async (site, close) => {
     await browser.installExtension(extension);
