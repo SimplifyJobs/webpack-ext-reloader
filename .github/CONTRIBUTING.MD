@@ -1,37 +1,65 @@
-# Running this project locally
+# Contributing
 
-## Building and Testing in Browser
+## Setting up
 
-Inside this repository have an example plugin, so you can test and see it working
-After cloning the repository, run:
+The project needs Node.js 22.18 or later.
 
 ```bash
+npm install
 npm run build
 ```
 
-And then run:
+## How the project is laid out
 
-**Chrome:**
- ```bash
- npm run start:sample:chrome
- ```
+| Directory    | What is in it                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/plugin` | The webpack plugin: adds the client to the entries, and works out what each build changed                                                                    |
+| `src/server` | The server the extension connects to, which decides what has to reload                                                                                       |
+| `src/client` | The code added to the extension. It runs in the browser, so nothing from Node.js can be used there. The build puts it together in one file, `dist/client.js` |
+| `src/shared` | The messages the server and the client exchange, used by both                                                                                                |
+| `src/cli`    | The `webpack-ext-reloader` command                                                                                                                           |
+| `sample`     | A small Manifest V3 extension to try the plugin with                                                                                                         |
+| `test`       | The tests                                                                                                                                                    |
 
-**Firefox:**
- ```bash
- npm run start:sample:firefox
- ```
+## Trying it in a browser
 
-This will make the webpack run in watch mode for the sample plugin source and output the built files on the "dist" directory.
-Load the extension **(the files in "sample/dist" directory)** using the "load unpacked extension", open a new tab in any site and open the developer panel on it. Watch the dev. tools console tab, and do some changes on the background or content script. Voila!
+The `sample` directory holds an extension that uses the plugin as it is built in `dist`.
 
-**Note:**
-You must have both background and content scripts for this plugin to work, and they must be specified in separate `entry` chunks in your webpack config.
+```bash
+npm run build
+npm run start:sample            # for Chrome and other Chromium browsers
+npm run start:sample:firefox    # for Firefox
+```
 
-The reloading script will be injected only on the main entries chunks (in background and content script). Any other chunks will be ignored.
+This runs webpack in watch mode and writes the extension to `sample/dist/chrome` or `sample/dist/firefox`.
 
+- In Chrome, open `chrome://extensions`, turn on **Developer mode**, and **Load unpacked** that directory.
+- In Firefox, open `about:debugging#/runtime/this-firefox`, and **Load Temporary Add-on** with the `manifest.json` in it.
 
-## Linting and Unit Tests
+Then edit the files in `sample/src`. Each of them says what is expected to reload.
 
-In order to lint, simply use the `npm run lint` command. Similarly, to format with Prettier, use the `npm run format` command.
+After changing the plugin itself, run `npm run build` again and restart the sample.
 
-In order to run tests, you can use the `npm run test` command.
+## Tests
+
+```bash
+npm test             # builds, then runs the tests below
+npm run test:unit    # the unit and integration tests
+npm run test:types   # checks the typings from the point of view of a project using the plugin
+npm run test:e2e     # loads the sample in Chrome and Firefox, and edits it
+```
+
+The tests run on the build in `dist`, so build first when running one of them on its own.
+
+Most of the tests are integration tests: they run real webpack builds, and connect to the real server. Those in `test/client.test.mts` go one step further and run the bundles webpack produced in a stand-in for the browser, which makes it possible to test what the extension does without one.
+
+The end-to-end tests need Google Chrome and Firefox to be installed, and skip the browser that is missing. `FIREFOX_BIN` can point to a Firefox that is not where it is expected.
+
+## Linting and formatting
+
+```bash
+npm run lint
+npm run format
+```
+
+Both are checked on every pull request, along with `npm audit`.

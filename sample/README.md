@@ -1,38 +1,45 @@
-# Example of Plugin using WER
+# Sample extension
 
-I this directory you can see a example of plugin project using Webpack and the webpack-extension-reloader.
+A small Manifest V3 extension that uses the plugin, to see it at work and to try changes to it.
 
-# How it works
+It has one of everything the plugin tells apart: a service worker, a content script with its style sheet, and two pages, the popup and the options.
 
-First run `yarn sample` on the root of this project, this will trigger the webpack using the config within `webpack.plugin.js`.
-For instance:  
-On Chrome extensions, switch to "development mode" and add a "unpacked" extension. The choose the **dist** directory.
-Open a new tab on any site (can't be the home page), open the debugger and you're going to see some _log_ from the content-script of the plugin plus a message from the extension hot reload server:
+## Running it
 
+From the root of the repository:
+
+```bash
+npm install
+npm run build
+npm run start:sample            # for Chrome and other Chromium browsers
+npm run start:sample:firefox    # for Firefox
 ```
-[ WER: Connected to Extension Hot Reloader ]
-```
 
-Change anything inside `plugin-src` and look the page reload it automatically, using the new version of your extension.  
-Tip: try to change the content of the console log within the `my-content-script`, and see the page reload and show the new result.
-Tip: try to change the content of the console log within the `popup`, and see the popup reload and show the new result without reloading the entire extension.
+webpack keeps running, and writes the extension to `sample/dist/chrome` or `sample/dist/firefox`. Load that directory in the browser:
 
-## Why can't I load plugin-src/ dir?
+- **Chrome**: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the directory.
+- **Firefox**: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and pick the `manifest.json` in the directory.
 
-The source needs to be parsed and bundled by Webpack, then is outputted on the `dist` directory. This means
-you can't directly load this directory as a extension.
-The source in dist will contain the necessary data to make the Hot Reloading work properly.
+`sample/src` cannot be loaded as it is: it has to go through webpack first.
 
-## Running Webpack in watch mode
+## What to try
 
-As the browser is the "server" of our files, we don't need to run any server other than the one created by
-the WER itself. Don't worry, it creates with no, just by using the plugin it will take care for you.
-All you need to do is run your webpack with the `--watch` option enabled, and every time any change happens
-Webpack will rebuild all for you, triggering the WER plugin, signing the extension to be reloaded.
+Open any website in a tab: the content script adds a small badge to the bottom right corner. Then edit the files in `src`:
 
-## Manifest and Icons
+| Edit                              | What reloads                                          |
+| --------------------------------- | ----------------------------------------------------- |
+| `background.js`                   | The extension                                         |
+| `content-script.js` or its `.css` | The extension, then the tab showing the badge         |
+| `popup.js`, `popup.css`           | The popup, if it is open. The extension keeps running |
+| `options.js`                      | The options page, if it is open                       |
+| `manifest.json`                   | The extension                                         |
 
-As both manifest.json and icons aren't directly processed on the extension source, it needs to be
-copied to the final output directory `dist/`. So, if you check the `webpack.plugin.js` configuration you can
-see the [CopyWebpackPlugin](https://github.com/webpack-contrib/copy-webpack-plugin) being used to move both
-manifest and icons to the output directory.
+To watch a page of the extension reload, open it in a tab: the address of the popup is `chrome-extension://<the id of the extension>/popup.html`.
+
+The console of the service worker, which opens from the extension's card in `chrome://extensions`, shows what the reloader is doing.
+
+## How it is set up
+
+[`webpack.config.js`](./webpack.config.js) is all there is to it. The plugin is added without any option: it finds out which entry is the background and which are content scripts by reading the `manifest.json` that `CopyWebpackPlugin` writes to the output.
+
+The manifest is adapted for Firefox, which runs the background as a script instead of a service worker, and needs a content security policy that lets the extension reach the reload server. See the main README for why.

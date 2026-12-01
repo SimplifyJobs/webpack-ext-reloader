@@ -1,6 +1,6 @@
 # Webpack Extension Reloader
 
-A Webpack plugin to automatically reload browser extensions during development.
+A webpack plugin that reloads your browser extension as you edit it. Manifest V3 ready, for Chrome, Edge, Firefox and the other browsers built on them.
 
 <div align="center">
   <a href="https://github.com/webpack/webpack">
@@ -16,138 +16,157 @@ A Webpack plugin to automatically reload browser extensions during development.
 
 </div>
 
-## Installing
+![](.github/sample-gif.gif)
 
-For npm:
+## What it does
+
+Run webpack in watch mode, load the output directory in your browser once, and keep editing:
+
+- **Nothing to configure.** The plugin reads the `manifest.json` of your build to tell the background, the content scripts and the pages of the extension apart.
+- **Reloads no more than it has to.** A change to the popup reloads the popup. A change to a content script reloads the extension, and then the tabs that script runs in.
+- **Made for Manifest V3.** The service worker stays connected while you work, and catches up by itself after the browser stopped it.
+- **Stays out of your way.** It does not touch the messages your extension sends, does not add errors to the extensions page when webpack is not running, and does nothing at all outside development.
+- **Tells you when the build breaks**, in the console of the extension, instead of reloading into a broken one.
+
+## Installing
 
 ```bash
 npm install webpack-ext-reloader --save-dev
 ```
 
-For yarn:
+It needs webpack 5 and Node.js 22 or later.
 
-```bash
-yarn add webpack-ext-reloader --dev
-```
+## Getting started
 
-## What is this?
-
-This is a webpack plugin that brings hot reloading functionality to WebExtensions, essentially resembling `webpack-dev-server` but for [WebExtensions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions).
-
-This project is a fork of [`webpack-extension-reloader`](https://github.com/rubenspgcavalcante/webpack-extension-reloader), maintained and updated by the team at Simplify. The goal is to continue supporting the latest version of webpack (`webpack-extension-reloader` only supports webpack v4) while introducing new improvements, such as HMR.
-
-![](.github/sample-gif.gif)
-
-**Note**: This plugin does not support [**Hot Module Replacement (HMR)**](https://webpack.js.org/concepts/hot-module-replacement/) yet.
-
-## How to use
-
-### Using as a plugin
-
-Add `webpack-ext-reloader` to the plugins section of your webpack configuration file. This plugin does not output the manifest; it might read it for information at most. For outputting not only the `manifest.json` but other static files as well, use `CopyWebpackPlugin`.
+Add the plugin to your webpack configuration:
 
 ```js
-const ExtReloader = require('webpack-ext-reloader');
+const ExtensionReloader = require('webpack-ext-reloader');
 
-plugins: [
-  new ExtReloader(),
-  new CopyWebpackPlugin([
-      { from: "./src/manifest.json" },
-      { from: "./src/popup.html" },
-    ]),
-]
-```
-
-You can point to your `manifest.json` file...
-
-```js
-plugins: [
-  new ExtReloader({
-    manifest: path.resolve(__dirname, "manifest.json")
-  }),
-  // ...
-]
-```
-
-... or you can also use some extra options (the following are the default ones):
-
-```js
-// webpack.dev.js
 module.exports = {
-  mode: "development", // The plugin is activated only if mode is set to development
-  watch: true,
+  mode: 'development',
   entry: {
-    'content-script': './my-content-script.js',
-    background: './my-background-script.js',
-    popup: 'popup',
+    background: './src/background.js',
+    'content-script': './src/content-script.js',
+    popup: './src/popup.js',
   },
-  // ...
   plugins: [
-    new ExtReloader({
-      port: 9090, // Which port use to create the server
-      reloadPage: true, // Force the reload of the page also
-      entries: { // The entries used for the content/background scripts or extension pages
-        contentScript: 'content-script',
-        background: 'background',
-        extensionPage: 'popup',
-      }
-    }),
-    // ...
-  ]
+    new ExtensionReloader(),
+    // Whatever writes your manifest.json and HTML files to the output, for instance:
+    new CopyWebpackPlugin({ patterns: [{ from: 'src/manifest.json' }, { from: 'src/popup.html' }] }),
+  ],
+};
+```
+
+Then:
+
+1. Run `webpack --watch`.
+2. Load the output directory in the browser: **Load unpacked** in `chrome://extensions`, or **Load Temporary Add-on** in `about:debugging` in Firefox.
+3. Edit your code.
+
+The plugin only does something when the `mode` is `development` and webpack is watching. In any other build it leaves everything untouched, so it can stay in a configuration you also use for production.
+
+> [!NOTE]
+> Extensions are not allowed to run code through `eval`, which is what webpack's default source maps in development rely on. Set [`devtool`](https://webpack.js.org/configuration/devtool/) to a value that does not use it, such as `cheap-module-source-map`.
+
+## What reloads when
+
+| You change                                                | What happens                                                           |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| The background script or service worker                   | The extension reloads                                                  |
+| A content script, or a style sheet the manifest gives it  | The extension reloads, then the tabs the content script was running in |
+| `manifest.json`, or a file in `_locales`                  | The extension reloads                                                  |
+| The code of a page: popup, options, side panel, devtools… | Only the pages that use it reload                                      |
+| Another file of the output: HTML, images…                 | The pages of the extension reload                                      |
+| Something that breaks the build                           | Nothing reloads, and the errors are printed in the extension's console |
+
+The extension reloads at most once per second, however fast the builds come: browsers disable an extension that reloads too often.
+
+## Options
+
+Every option is optional.
+
+```js
+new ExtensionReloader({
+  port: 9090,
+  reloadPage: true,
+  keepAlive: true,
+  manifest: path.resolve(__dirname, 'src/manifest.json'),
+  entries: {
+    background: 'background',
+    contentScript: ['content-script'],
+    extensionPage: ['popup', 'options'],
+  },
+});
+```
+
+| Option       | Default                      | Description                                                                                                                                                  |
+| ------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `port`       | `9090`, or the next free one | Port of the server the extension connects to. When you set it, that exact port is used, and the build fails if it is taken.                                  |
+| `reloadPage` | `true`                       | Whether to reload the tabs running a content script after the extension reloads. Without it, they keep running the old content script until you reload them. |
+| `keepAlive`  | `true`                       | Whether to keep a Manifest V3 service worker from being stopped while it is connected. See [Service workers](#service-workers).                              |
+| `manifest`   | The one in the output        | Path to the `manifest.json` to read the entries from, when the one of the build is not the right one or is not in the output directory.                      |
+| `entries`    | Read from the manifest       | The names of the entries that make up the extension. See [Stating the entries yourself](#stating-the-entries-yourself).                                      |
+
+### How entries are told apart
+
+Each entry of the webpack configuration is given a role:
+
+- the entry that produces the `background.service_worker` or one of the `background.scripts` of the manifest is the **background**;
+- the entries that produce a script listed in `content_scripts` are **content scripts**;
+- every other entry is taken for a **page** of the extension.
+
+A script you inject yourself, with `chrome.scripting.executeScript` or `registerContentScripts`, is not in the manifest. The plugin learns that it is a content script the first time it sees it running in a tab, and from then on reloads the extension when it changes. If you would rather not depend on that, state it in `entries`.
+
+When no manifest can be found, every change reloads the whole extension, and the plugin says so once.
+
+### Stating the entries yourself
+
+When `entries` is set, the manifest is not consulted: only the entries you name are reloaded, with the role you give them.
+
+```js
+new ExtensionReloader({
+  entries: {
+    background: 'background',
+    contentScript: ['content-script', 'injected-script'],
+    extensionPage: ['popup', 'options'],
+  },
+});
+```
+
+Each kind takes one name or an array of names, and defaults to `background`, `content-script` and `popup` respectively. Pass `null` for a kind your extension does not have.
+
+## Service workers
+
+Chrome stops the service worker of a Manifest V3 extension after 30 seconds without activity, which also cuts its connection to webpack.
+
+By default the plugin keeps the worker busy for as long as it is connected, so it is not stopped while webpack is watching. It only applies while you are developing, and stops as soon as webpack does.
+
+That also hides the bugs that come from a worker losing its state when it stops. To work with the real life cycle, set `keepAlive: false`. The worker then stops as usual, and when a change happens while it is stopped, the extension reloads as soon as anything wakes it up: opening the popup, or loading a page a content script runs in.
+
+## Firefox
+
+Firefox gives Manifest V3 extensions a default content security policy that upgrades every request to a secure one, including the connection to the reload server, which then fails. Give the manifest of your **development** build a policy without `upgrade-insecure-requests`:
+
+```json
+"content_security_policy": {
+  "extension_pages": "script-src 'self'"
 }
 ```
 
-**Note I**: Either `entry` or `manifest` is needed. If both are provided, the `entry` will override the information from `manifest.json`. If neither is provided, the default `entry` values (as shown above) are used.
+The extension says so in its console when this is what keeps it from reloading. Manifest V2 extensions are not concerned.
 
-Run your application with Webpack in watch mode:
+## TypeScript
 
-```bash
-NODE_ENV=development webpack --config myconfig.js --mode=development --watch 
-```
-
-**Note II**: You need to set `--mode=development` to activate the plugin. If you didn't set it in the webpack.config.js already, you need to run with `--watch` since the plugin will be able to sign the extension only if webpack triggers the rebuild.
-
-### Multiple Content Script and Extension Page support
-
-If your extension uses more than one content script or extension page, like:
-
-```js
-entry: {
-  'my-first-content-script': './my-first-content-script.js',
-  'my-second-content-script': './my-second-content-script.js',
-  background: './my-background-script.js',
-  'popup': './popup.js',
-  'options': './options.js',
-}
-```
-
-Use the `entries.contentScript` or `entries.extensionPage` options as an array:
-
-```js
-plugins: [
-  new ExtReloader({
-    entries: { 
-      contentScript: ['my-first-content-script', 'my-second-content-script'],
-      background: 'background',
-      extensionPage: ['popup', 'options'],
-    }
-  }),
-]
-```
-
-### TypeScript
-
-The package ships with its own typings, and the plugin class can be imported in whichever style your configuration uses:
+The package ships with its own typings, and the plugin can be imported in whichever style your configuration uses:
 
 ```ts
 import ExtensionReloader from 'webpack-ext-reloader';
 // or: import { ExtensionReloader } from 'webpack-ext-reloader';
 // or: import ExtensionReloader = require('webpack-ext-reloader');
-import type { IPluginOptions } from 'webpack-ext-reloader';
+import type { PluginOptions } from 'webpack-ext-reloader';
 
-const options: IPluginOptions = {
-  manifest: path.resolve(__dirname, 'manifest.json'),
-};
+const options: PluginOptions = { reloadPage: false };
 
 export default {
   mode: 'development',
@@ -155,46 +174,63 @@ export default {
 };
 ```
 
-### CLI
+## CLI
 
-If you'd rather skip the plugin setup, you can use the client included with the package. Install the package globally or use `npx`:
-
-```bash
-npx webpack-ext-reloader
-```
-
-If run directly, it will use the default configurations. But if you'd like customization:
+To try the plugin without changing your configuration, the package comes with a command that adds it for you and runs webpack in watch mode:
 
 ```bash
-npx webpack-ext-reloader --config wb.config.js --port 9080 --no-page-reload --content-script my-content.js --background bg.js --extension-page popup.js
+npx webpack-ext-reloader --config webpack.config.js
 ```
 
-For **multiple** content scripts or extension pages, separate the options with commas (without spaces):
+| Option             | Default                      | Description                                                      |
+| ------------------ | ---------------------------- | ---------------------------------------------------------------- |
+| `--config`         | `webpack.config.js`          | Path to the webpack configuration                                |
+| `--port`           | `9090`, or the next free one | Port of the reload server                                        |
+| `--manifest`       | The one in the output        | Path to the `manifest.json`                                      |
+| `--background`     |                              | Name of the entry of the background script or service worker     |
+| `--content-script` |                              | Names of the entries of the content scripts, separated by commas |
+| `--extension-page` |                              | Names of the entries of the extension pages, separated by commas |
+| `--no-page-reload` |                              | Do not reload the tabs running a content script                  |
+| `--no-keep-alive`  |                              | Let the browser stop the service worker when it is idle          |
+| `--help`           |                              | Show the help                                                    |
+| `--version`        |                              | Show the version                                                 |
 
-```bash
-npx webpack-ext-reloader --content-script my-first-content.js,my-second-content.js --extension-page popup.js,options.js
-```
+The configuration can be a CommonJS or an ES module, and export an object, a function or an array. The `mode` is set to `development` when the configuration does not set one.
 
-### Client options
+## Troubleshooting
 
-| Name              | Default           | Description                                                       |
-| ----------------- | ----------------- | ----------------------------------------------------------------- |
-| --help            |                   | Shows help                                                        |
-| --config          | webpack.config.js | Path to the webpack configuration file                            |
-| --port            | 9090              | Port to run the server on                                         |
-| --manifest        |                   | Path to the extension's **manifest.json** file                    |
-| --content-script  | content-script    | **Entry/entries** name(s) for the content script(s)               |
-| --background      | background        | **Entry** name for the background script                          |
-| --extension-page  | popup             | **Entry/entries** name(s) for the extension page(s)               |
-| --no-page-reload  |                   | Disable auto-reloading of all **pages** running the plugin        |
+**Nothing reloads.** Check that webpack runs in watch mode with `mode: 'development'`: the plugin prints `Listening on ws://localhost:9090` when it is active. Then look at the console of the background of your extension, where the client says whether it is connected. In Firefox, see [above](#firefox).
 
-Whenever content or background scripts are modified, the extension will reload.  
-**Note**: This plugin only works in **development** mode. Remember to set the NODE_ENV before running the commands above.
+**Every change reloads the whole extension.** The plugin could not find your `manifest.json`, or the file names in it do not match what webpack writes. Set `manifest` to its path, or state the `entries`.
 
-### Contributing
+**The extension reloads, but the page still runs the old content script.** That is what `reloadPage: false` does. Tabs the browser has discarded to save memory are not reloaded either.
 
-Before opening any **issue** or **pull request**, please refer to the [contribution guide](/.github/CONTRIBUTING.MD).
+**"The extension still runs an older build after reloading".** The browser loaded the extension from another directory than the one webpack writes to.
 
-### License
+**The console shows `net::ERR_CONNECTION_REFUSED` for `localhost`.** webpack is not running: the extension is looking for the reload server, less and less often, and reconnects when it is back. These lines only show in the developer tools, not among the errors of the extension.
 
-This project is a fork from [rubenspgcavalcante/webpack-extension-reloader](https://github.com/rubenspgcavalcante/webpack-extension-reloader), which is licensed under the [MIT license](https://github.com/rubenspgcavalcante/webpack-extension-reloader/blob/master/LICENSE). All modifications made in this fork are also licensed under the [MIT license](https://github.com/SimplifyJobs/webpack-ext-reloader/blob/master/LICENSE).
+**The connection is refused by a content security policy.** If your manifest sets a `connect-src`, allow `ws://localhost:*` and `http://localhost:*` in development.
+
+To see everything the plugin does, raise the level of webpack's [`infrastructureLogging`](https://webpack.js.org/configuration/infrastructureLogging/) to `'log'`.
+
+## Migrating from version 1
+
+Version 2 is a rewrite of how the plugin works, with the same options. Most configurations need no change.
+
+- **Node.js 22 or later** is required.
+- **The entries are read from the manifest by default.** Without `entries`, version 1 only looked at entries named `background`, `content-script` and `popup`. Version 2 handles every entry, and reads their role from the manifest. `entries` still works the way it did when you set it.
+- **`entries` takes precedence over `manifest`**, as documented. Version 1 did the opposite, and ignored `entries` when `manifest` was set.
+- **The WebExtension polyfill is no longer injected.** Version 1 prepended [`webextension-polyfill`](https://github.com/mozilla/webextension-polyfill) to every entry, which defined a global `browser` in Chrome during development only. If your code relied on it, import the polyfill yourself.
+- **A single build does not start the server.** Version 1 kept `webpack` from exiting when it ran without `--watch` in development mode.
+- **The port moves on when it is taken**, unless you set `port`. Two configurations that both use the default no longer collide.
+- **The server only listens on this machine**, and only accepts connections from extensions.
+- **Messages are logged through webpack**, as `[webpack-ext-reloader]`, and follow its `infrastructureLogging` settings. The plugin no longer warns when it is used outside development.
+- **Types have new names**: `PluginOptions` and `EntriesOption`. The previous ones, `IPluginOptions` and `IEntriesOption`, still work.
+
+## Contributing
+
+Before opening an **issue** or a **pull request**, please refer to the [contribution guide](/.github/CONTRIBUTING.MD).
+
+## License
+
+This project is a fork of [rubenspgcavalcante/webpack-extension-reloader](https://github.com/rubenspgcavalcante/webpack-extension-reloader), which is licensed under the [MIT license](https://github.com/rubenspgcavalcante/webpack-extension-reloader/blob/master/LICENSE). All modifications made in this fork are also licensed under the [MIT license](https://github.com/SimplifyJobs/webpack-ext-reloader/blob/master/LICENSE).
