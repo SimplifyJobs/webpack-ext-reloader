@@ -70,3 +70,5 @@ Both are checked on every pull request, along with `npm audit`.
 2. Publish a release on GitHub with a tag of that version, such as `v2.0.0`.
 
 Publishing the release runs the `publish` workflow, which builds the package and publishes it to npm. A version with a suffix, such as `2.1.0-rc.0`, is published under the `next` tag, and is not what `npm install` gives by default. There is no npm token to keep: npm trusts that workflow of this repository, as set up under **Trusted Publisher** in the settings of the package on npmjs.com. Renaming `publish.yml` or moving the repository takes updating those settings.
+
+The workflow can also be run by hand, from the **Actions** tab. As it is, it does everything short of publishing, and fails when a release would not be published: use it after changing the workflow or the settings on npmjs.com. With **publish** ticked, and run on the tag of a release, it publishes that release, which is how to recover from a publication that failed.

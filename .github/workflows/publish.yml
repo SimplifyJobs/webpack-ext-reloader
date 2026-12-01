@@ -7,10 +7,22 @@ name: publish
 # Publisher"), and checks through OpenID Connect that a publication comes
 # from it. Renaming this file, or moving the repository, takes updating
 # those settings.
+#
+# It can also be run by hand, from the Actions tab. As it is, it goes
+# through everything short of publishing, which tells whether a release
+# would be published: do that after changing anything here or on npmjs.com.
+# With "publish" ticked, and run on the tag of a release, it publishes that
+# release, for one whose publication failed.
 on:
   release:
     types:
       - published
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the package, instead of only checking that it can be
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,19 +54,69 @@ jobs:
             exit 1
           fi
 
+      - name: Check the version, and pick the tag to publish it under
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          BY_HAND: ${{ inputs.publish }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+
+          if [ -n "$RELEASE_TAG" ] && [ "$RELEASE_TAG" != "v$version" ]; then
+            echo "::error::The release is tagged $RELEASE_TAG, and package.json is at version $version."
+            exit 1
+          fi
+          if [ "$BY_HAND" = "true" ] && [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::To publish by hand, run the workflow on the tag v$version: this is $GITHUB_REF_NAME."
+            exit 1
+          fi
+
+          # A version such as 2.1.0-rc.0 is not what `npm install` should
+          # give by default, and npm refuses to publish one without being
+          # told under which tag.
+          case "$version" in
+            *-*) echo "tag=--tag next" >> "$GITHUB_OUTPUT" ;;
+            *) echo "tag=" >> "$GITHUB_OUTPUT" ;;
+          esac
+
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
       - name: Build plugin
         run: npm run build
 
-      - name: Publish package
+      # Two things only show when publishing, and are found out here first.
+      # npm puts right what it finds wrong in package.json, and can drop a
+      # part of the package doing so. And it asks the registry whether this
+      # workflow may publish the package, which it does in a dry run too.
+      - name: Check that the package would be published, and as it is described
         run: |
-          # A version such as 2.1.0-rc.0 is not what `npm install` should
-          # give by default, and npm refuses to publish one without being
-          # told under which tag.
-          version=$(node -p "require('./package.json').version")
-          case "$version" in
-            *-*) npm publish --ignore-scripts --tag next ;;
-            *) npm publish --ignore-scripts ;;
-          esac
+          # Everything npm has to say goes to a file, and what it says without being asked is shown.
+          show() { grep -vE "^npm (silly|verbose|http|timing|info) " dry-run.log || true; }
+
+          npm publish --dry-run --ignore-scripts --loglevel silly ${{ steps.version.outputs.tag }} > dry-run.log 2>&1 || {
+            show
+            exit 1
+          }
+          show
+
+          if grep -q "auto-corrected" dry-run.log; then
+            echo "::error::npm would not publish package.json as it is written. Run \`npm pkg fix\`, and commit what it changes."
+            exit 1
+          fi
+          if ! grep -q "oidc Successfully retrieved and set token" dry-run.log; then
+            reason=$(grep -m 1 -o "oidc .*" dry-run.log || echo "it did not say why")
+            echo "::error::npm does not trust this workflow to publish the package ($reason)."
+            echo "Look at the trusted publisher in the settings of the package on npmjs.com: the organization,"
+            echo "the repository and the workflow filename have to match exactly, case included."
+            exit 1
+          fi
+          echo "npm trusts this workflow to publish the package."
+
+      - name: Publish package
+        if: github.event_name == 'release' || inputs.publish
+        run: npm publish --ignore-scripts ${{ steps.version.outputs.tag }}
+
+      - name: Show what npm made of its right to publish, when publishing failed
+        if: failure()
+        run: grep -h " oidc " ~/.npm/_logs/*.log 2>/dev/null | sed 's/^[0-9]* //' | sort -u || true
