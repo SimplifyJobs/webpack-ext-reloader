@@ -24,6 +24,20 @@ function isOrphaned(): boolean {
 }
 
 /**
+ * Reloads the whole tab, as the background would. The script may be running
+ * in a frame only, and what it did may show in the page around it. A frame
+ * of another origin is not allowed to touch that page, and can only have
+ * changed itself: it reloads alone.
+ */
+function reloadTab(): void {
+  try {
+    (globalThis.top ?? globalThis).location.reload();
+  } catch {
+    location.reload();
+  }
+}
+
+/**
  * Reloads the tab once the extension has reloaded, for it to get the new
  * content scripts. A content script outlives the extension it came with,
  * and is the only thing that can do this when the extension has nothing
@@ -42,7 +56,7 @@ function createSelfReloader(): () => void {
     const timer = setInterval(() => {
       if (isOrphaned()) {
         clearInterval(timer);
-        setTimeout(() => location.reload(), EXTENSION_RESTART_DELAY);
+        setTimeout(reloadTab, EXTENSION_RESTART_DELAY);
       } else if (Date.now() > deadline) {
         clearInterval(timer);
         waiting = false;

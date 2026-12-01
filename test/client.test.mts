@@ -383,6 +383,32 @@ describe('the client, running in the extension', () => {
         assert.deepEqual(extension!.reloadedTabs, [], 'nothing was left to reload it from the outside');
       });
 
+      it('reloads the whole tab when the content script only runs in a frame of it', async () => {
+        await start({ port: 0 }, FILES, withoutBackground);
+        await loadConnected(extension!.page('/popup.html'), 'popup');
+        const frame = await load(extension!.tab(1, 'https://example.com/embedded', 'same-origin'), 'content');
+
+        await edit('src/content.js', 'console.log("content, edited");');
+        await until(() => extension!.reloads === 1, 'the popup to reload the extension');
+        extension!.shutdown();
+
+        await until(() => frame.tabReloaded, 'the frame to reload its tab');
+        assert.equal(frame.reloaded, false, 'the frame alone would leave what the script did to the page around it');
+      });
+
+      it('reloads the frame alone when the page around it is out of its reach', async () => {
+        await start({ port: 0 }, FILES, withoutBackground);
+        await loadConnected(extension!.page('/popup.html'), 'popup');
+        const frame = await load(extension!.tab(1, 'https://embedded.example/', 'cross-origin'), 'content');
+
+        await edit('src/content.js', 'console.log("content, edited");');
+        await until(() => extension!.reloads === 1, 'the popup to reload the extension');
+        extension!.shutdown();
+
+        await until(() => frame.reloaded, 'the frame to reload itself');
+        assert.equal(frame.tabReloaded, false);
+      });
+
       it('leaves the tabs alone when the browser did not reload the extension after all', async () => {
         await start({ port: 0 }, FILES, withoutBackground);
         await loadConnected(extension!.page('/popup.html'), 'popup');

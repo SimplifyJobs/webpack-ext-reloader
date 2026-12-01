@@ -23,6 +23,8 @@ export interface FakeContext {
   run(code: string): void;
   /** Whether `location.reload()` was called. */
   reloaded: boolean;
+  /** Whether a script running in a frame reloaded the page around it, and so the whole tab. */
+  tabReloaded: boolean;
   /** Stops everything the context left running. */
   close(): void;
 }
@@ -41,8 +43,12 @@ export interface FakeExtension {
   backgroundPage(): FakeContext;
   /** A page of the extension. Pages of one tab share their session storage: pass it on to stand for a reload. */
   page(pathname?: string, storage?: Map<string, string>): FakeContext;
-  /** A tab at some website, with a content script world. */
-  tab(id: number, url?: string): FakeContext;
+  /**
+   * A tab at some website, with a content script world. With `frame`, the
+   * world is the one of a frame of that tab, in a page of the same origin
+   * or of another one, and the page itself has no content script.
+   */
+  tab(id: number, url?: string, frame?: Frame): FakeContext;
   /** A tab without any content script. */
   emptyTab(id: number): void;
   /**
@@ -54,6 +60,8 @@ export interface FakeExtension {
   /** Stops everything, at the end of a test. */
   close(): void;
 }
+
+export type Frame = 'same-origin' | 'cross-origin';
 
 export interface ExtensionOptions {
   manifest?: object;
@@ -82,9 +90,9 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
     background: () => createContext('background', `${origin}/background.js`, { serviceWorker: true }),
     backgroundPage: () => createContext('background', `${origin}/_generated_background_page.html`),
     page: (pathname = '/popup.html', storage) => createContext('page', `${origin}${pathname}`, { storage }),
-    tab(tabId, url = 'https://example.com/') {
+    tab(tabId, url = 'https://example.com/', frame) {
       tabIds.add(tabId);
-      return createContext('content', url, { tabId });
+      return createContext('content', url, { tabId, frame });
     },
     emptyTab: (tabId) => void tabIds.add(tabId),
     shutdown() {
@@ -128,6 +136,7 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
 
   interface ContextOptions {
     tabId?: number;
+    frame?: Frame;
     serviceWorker?: boolean;
     storage?: Map<string, string>;
   }
@@ -135,7 +144,7 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
   function createContext(
     kind: FakeContext['kind'],
     url: string,
-    { tabId, serviceWorker = false, storage = new Map() }: ContextOptions = {},
+    { tabId, frame, serviceWorker = false, storage = new Map() }: ContextOptions = {},
   ): FakeContext {
     const location = new URL(url);
     const listeners: Listener[] = [];
@@ -147,6 +156,7 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
       kind,
       console: [],
       reloaded: false,
+      tabReloaded: false,
       run(code) {
         vm.runInContext(code, sandbox);
       },
@@ -310,6 +320,24 @@ export function createExtension({ manifest = {}, promises = false }: ExtensionOp
       );
     }
     vm.runInContext('globalThis.self = globalThis;', sandbox);
+
+    if (frame) {
+      // The page around a frame can be reloaded from it, unless it is of another origin: nothing of it can be touched then.
+      sandbox.top = {
+        get location() {
+          if (frame === 'cross-origin')
+            throw new Error('SecurityError: Blocked a frame from accessing a cross-origin frame.');
+          return {
+            reload: () => {
+              context.tabReloaded = true;
+              context.close();
+            },
+          };
+        },
+      };
+    } else {
+      vm.runInContext('globalThis.top = globalThis;', sandbox);
+    }
 
     return context;
   }
