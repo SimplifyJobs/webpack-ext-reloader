@@ -97,7 +97,7 @@ module.exports = {
 }
 ```
 
-**Note I**: Either `entry` or `manifest` is needed. If both are provided, the `entry` will override the information from `manifest.json`. If neither is provided, the default `entry` values (as shown above) are used.
+**Note I**: Either `entries` or `manifest` is needed. If both are provided, the entries are read from `manifest.json` and `entries` is ignored. If neither is provided, the default `entries` values (as shown above) are used.
 
 Run your application with Webpack in watch mode:
 
@@ -140,6 +140,7 @@ plugins: [
 The package ships with its own typings, and the plugin class can be imported in whichever style your configuration uses:
 
 ```ts
+import * as path from 'node:path';
 import ExtensionReloader from 'webpack-ext-reloader';
 // or: import { ExtensionReloader } from 'webpack-ext-reloader';
 // or: import ExtensionReloader = require('webpack-ext-reloader');

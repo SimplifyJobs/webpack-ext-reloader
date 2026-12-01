@@ -1,15 +1,14 @@
 {
-  // Type checks the published typings the way a project using the plugin would.
+  // Type checks the published typings the way a project using the plugin
+  // would. `link.mjs` makes the package resolvable by its name first, so that
+  // the typings are found through the `types` field of its package.json.
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
     "module": "nodenext",
     "target": "es2022",
     "skipLibCheck": false,
-    "types": ["node"],
-    "paths": {
-      "webpack-ext-reloader": ["../../typings/webpack-ext-reloader.d.ts"]
-    }
+    "types": ["node"]
   },
   "include": ["*.ts", "*.cts", "*.mts"]
 }

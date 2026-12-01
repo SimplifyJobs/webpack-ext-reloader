@@ -17,9 +17,10 @@
   },
   "scripts": {
     "build": "cross-env NODE_ENV=production webpack",
-    "test": "npm run test:unit && npm run test:types",
+    "test": "npm run test:unit && npm run test:types && npm run test:package",
     "test:unit": "cross-env NODE_ENV=test webpack && mocha dist/tests.js",
-    "test:types": "tsc -p specs/typings",
+    "test:types": "node specs/typings/link.mjs && tsc -p specs/typings",
+    "test:package": "npm run build && node specs/package/published.mjs",
     "start:dev": "cross-env NODE_ENV=development webpack --watch",
     "start:sample:chrome": "cross-env NODE_ENV=development cross-env TARGET_BROWSER=chrome webpack --config sample/webpack.plugin.js --watch",
     "start:sample:firefox": "cross-env NODE_ENV=development cross-env TARGET_BROWSER=firefox webpack --config sample/webpack.plugin.js --watch",
