@@ -39,6 +39,16 @@ describe('resolveOptions', () => {
     );
   });
 
+  it('keeps the default name of a kind that is given as undefined', () => {
+    const { entries } = resolveOptions({ entries: { background: 'worker', contentScript: undefined } });
+
+    assert.deepEqual([...entries!].sort(), [
+      ['content-script', 'content'],
+      ['popup', 'page'],
+      ['worker', 'background'],
+    ]);
+  });
+
   it('lets a kind of entry be left out with null', () => {
     const { entries } = resolveOptions({ entries: { background: 'worker', contentScript: null, extensionPage: null } });
 

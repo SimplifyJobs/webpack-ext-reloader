@@ -28,8 +28,9 @@ export interface PluginOptions {
   manifest?: string;
   /**
    * Names of the entries that make up the extension, to state them instead
-   * of having them read from the manifest. Only the entries listed here are
-   * then reloaded.
+   * of having them read from the manifest. Only these entries are then
+   * reloaded: the ones named here, and the default name of each kind that
+   * is left out.
    */
   entries?: EntriesOption;
   /**
@@ -95,8 +96,13 @@ function resolveEntries(entries: EntriesOption): Map<string, EntryRole> {
   checkKeys(entries, KNOWN_ENTRIES, 'entry kind');
 
   // Built from scratch on every call: the defaults are never handed out, so
-  // nothing an instance is given can end up in another one.
-  const merged = { ...DEFAULT_ENTRIES, ...entries };
+  // nothing an instance is given can end up in another one. A kind left
+  // undefined keeps its default, and `null` is how to do without it.
+  const merged: EntriesOption = {
+    background: entries.background === undefined ? DEFAULT_ENTRIES.background : entries.background,
+    contentScript: entries.contentScript === undefined ? DEFAULT_ENTRIES.contentScript : entries.contentScript,
+    extensionPage: entries.extensionPage === undefined ? DEFAULT_ENTRIES.extensionPage : entries.extensionPage,
+  };
   const roles = new Map<string, EntryRole>();
 
   // Listed from the least to the most specific, so that an entry named
