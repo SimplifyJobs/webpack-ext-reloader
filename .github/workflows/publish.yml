@@ -49,4 +49,12 @@ jobs:
         run: npm run build
 
       - name: Publish package
-        run: npm publish --ignore-scripts
+        run: |
+          # A version such as 2.1.0-rc.0 is not what `npm install` should
+          # give by default, and npm refuses to publish one without being
+          # told under which tag.
+          version=$(node -p "require('./package.json').version")
+          case "$version" in
+            *-*) npm publish --ignore-scripts --tag next ;;
+            *) npm publish --ignore-scripts ;;
+          esac
