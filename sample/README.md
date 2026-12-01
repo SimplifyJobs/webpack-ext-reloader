@@ -24,7 +24,7 @@ webpack keeps running, and writes the extension to `sample/dist/chrome` or `samp
 
 ## What to try
 
-Open any website in a tab: the content script adds a small badge to the bottom right corner. Then edit the files in `src`:
+Open any website in a tab: the content script adds a small badge to the bottom right corner. Then edit the files in `src`, and the `manifest.json` next to it:
 
 | Edit                              | What reloads                                          |
 | --------------------------------- | ----------------------------------------------------- |

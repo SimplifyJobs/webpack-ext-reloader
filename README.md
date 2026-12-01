@@ -41,6 +41,7 @@ It needs webpack 5 and Node.js 22 or later.
 Add the plugin to your webpack configuration:
 
 ```js
+const CopyWebpackPlugin = require('copy-webpack-plugin');
 const ExtensionReloader = require('webpack-ext-reloader');
 
 module.exports = {
@@ -52,7 +53,7 @@ module.exports = {
   },
   plugins: [
     new ExtensionReloader(),
-    // Whatever writes your manifest.json and HTML files to the output, for instance:
+    // Whatever writes your manifest.json and HTML files to the output, for instance copy-webpack-plugin:
     new CopyWebpackPlugin({ patterns: [{ from: 'src/manifest.json' }, { from: 'src/popup.html' }] }),
   ],
 };
@@ -75,6 +76,7 @@ The plugin only does something when the `mode` is `development` and webpack is w
 | --------------------------------------------------------- | ---------------------------------------------------------------------- |
 | The background script or service worker                   | The extension reloads                                                  |
 | A content script, or a style sheet the manifest gives it  | The extension reloads, then the tabs the content script was running in |
+| Another script the manifest lists, copied as it is        | The extension reloads                                                  |
 | `manifest.json`, or a file in `_locales`                  | The extension reloads                                                  |
 | The code of a page: popup, options, side panel, devtools… | Only the pages that use it reload                                      |
 | Another file of the output: HTML, images…                 | The pages of the extension reload                                      |
@@ -134,7 +136,7 @@ new ExtensionReloader({
 });
 ```
 
-Each kind takes one name or an array of names, and defaults to `background`, `content-script` and `popup` respectively. Pass `null` for a kind your extension does not have.
+Each kind takes one name or an array of names. A kind you leave out keeps its default name, `background`, `content-script` and `popup` respectively: pass `null` for a kind your extension does not have.
 
 ## Service workers
 

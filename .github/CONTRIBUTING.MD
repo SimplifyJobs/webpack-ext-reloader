@@ -2,7 +2,7 @@
 
 ## Setting up
 
-The project needs Node.js 22.18 or later.
+Working on the project takes Node.js 22.18 or later, which is what the tests need to run as they are written. The package itself runs on Node.js 22 or later.
 
 ```bash
 npm install
@@ -43,10 +43,10 @@ After changing the plugin itself, run `npm run build` again and restart the samp
 ## Tests
 
 ```bash
-npm test             # builds, then runs the tests below
+npm test             # builds, then runs the unit tests and checks the typings
 npm run test:unit    # the unit and integration tests
 npm run test:types   # checks the typings from the point of view of a project using the plugin
-npm run test:e2e     # loads the sample in Chrome and Firefox, and edits it
+npm run test:e2e     # not part of `npm test`: loads the sample in Chrome and Firefox, and edits it
 ```
 
 The tests run on the build in `dist`, so build first when running one of them on its own.

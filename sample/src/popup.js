@@ -12,6 +12,10 @@ counter.addEventListener('click', () => {
   counter.textContent = `Clicked ${clicks} times`;
 });
 
-api.runtime.sendMessage({ type: 'greet' }, (response) => {
-  document.getElementById('greeting').textContent = response?.greeting ?? 'The background did not answer';
-});
+// Without a callback, to get a promise in Firefox as well as in Chrome.
+api.runtime
+  .sendMessage({ type: 'greet' })
+  .catch(() => undefined)
+  .then((response) => {
+    document.getElementById('greeting').textContent = response?.greeting ?? 'The background did not answer';
+  });
