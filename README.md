@@ -97,7 +97,7 @@ module.exports = {
 }
 ```
 
-**Note I**: Either `entries` or `manifest` is needed. If both are provided, the entries are read from `manifest.json` and `entries` is ignored. If neither is provided, the default `entries` values (as shown above) are used.
+**Note I**: `entries` and `manifest` are both optional. With `manifest`, the background and the content scripts are read from `manifest.json`, and `entries` is ignored. Extension pages such as the popup or the options page are not found that way: to have them reloaded, use `entries` instead of `manifest`. Without either, the default `entries` values (as shown above) are used.
 
 Run your application with Webpack in watch mode:
 
