@@ -117,6 +117,60 @@ export async function buildSample(options: ConstructorParameters<typeof Extensio
   };
 }
 
+interface Site {
+  url: string;
+  close(): Promise<void>;
+}
+
+/** A website for the content script of the sample to run on. */
+async function startSite(): Promise<Site> {
+  const site = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end('<!doctype html><title>A website</title><h1>A website</h1>');
+  });
+  await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
+
+  return {
+    url: `http://127.0.0.1:${(site.address() as AddressInfo).port}/`,
+    close: () =>
+      new Promise<void>((done) => {
+        site.close(() => done());
+        site.closeAllConnections();
+      }),
+  };
+}
+
+/**
+ * Sets a browser that has just been started up for a test, and closes it
+ * if that fails: nothing would be left to do it otherwise, and the browser
+ * would outlive the tests.
+ */
+async function prepare<Loaded>(
+  browser: Browser,
+  setUp: (site: Site, close: () => Promise<void>) => Promise<Loaded>,
+): Promise<Loaded> {
+  let site: Site | undefined;
+  const child = browser.process();
+  const close = async () => {
+    await browser.close();
+    // The helpers of a browser can outlive it for a while, and hold on to
+    // the pipes it was started with. Waiting for them would keep the tests
+    // from finishing long after they have passed.
+    for (const stream of child?.stdio ?? []) {
+      stream?.destroy();
+    }
+    await site?.close();
+  };
+
+  try {
+    site = await startSite();
+    return await setUp(site, close);
+  } catch (error) {
+    await close().catch(() => {});
+    throw error;
+  }
+}
+
 export interface LoadedExtension {
   browser: Browser;
   id: string;
@@ -141,59 +195,48 @@ export async function loadInChrome(extension: string): Promise<LoadedExtension> 
     args: process.env.CI ? ['--no-sandbox'] : [],
   });
 
-  // Chrome disables an unpacked extension that reloads unless developer mode
-  // is on. It is for whoever loaded one by hand, but not in a new profile.
-  const settings = await browser.newPage();
-  await settings.goto('chrome://extensions');
-  await settings.evaluate(
-    () =>
-      new Promise<void>((done) => {
-        type Settings = { updateProfileConfiguration(update: { inDeveloperMode: boolean }, done: () => void): void };
-        const { developerPrivate } = (globalThis as unknown as { chrome: { developerPrivate: Settings } }).chrome;
-        developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, done);
-      }),
-  );
-  await settings.close();
+  return prepare(browser, async (site, close) => {
+    // Chrome disables an unpacked extension that reloads unless developer mode
+    // is on. It is for whoever loaded one by hand, but not in a new profile.
+    const settings = await browser.newPage();
+    await settings.goto('chrome://extensions');
+    await settings.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          type Settings = { updateProfileConfiguration(update: { inDeveloperMode: boolean }, done: () => void): void };
+          const { developerPrivate } = (globalThis as unknown as { chrome: { developerPrivate: Settings } }).chrome;
+          developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, done);
+        }),
+    );
+    await settings.close();
 
-  const worker = await browser.waitForTarget((target) => target.type() === 'service_worker', { timeout: 15_000 });
-  const id = new URL(worker.url()).host;
+    const worker = await browser.waitForTarget((target) => target.type() === 'service_worker', { timeout: 15_000 });
+    const id = new URL(worker.url()).host;
 
-  let stopped = false;
-  browser.on('targetdestroyed', (target) => {
-    if (target.type() === 'service_worker') stopped = true;
+    let stopped = false;
+    browser.on('targetdestroyed', (target) => {
+      if (target.type() === 'service_worker') stopped = true;
+    });
+
+    const open = async (address: string) => {
+      const page = await browser.newPage();
+      await page.goto(address);
+      return page;
+    };
+
+    return {
+      browser,
+      id,
+      openSite: () => open(site.url),
+      openPage: (path) => open(`chrome-extension://${id}/${path}`),
+      workerStopped() {
+        const result = stopped;
+        stopped = false;
+        return result;
+      },
+      close,
+    };
   });
-
-  const site = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/html' });
-    response.end('<!doctype html><title>A website</title><h1>A website</h1>');
-  });
-  await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
-  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
-
-  const open = async (address: string) => {
-    const page = await browser.newPage();
-    await page.goto(address);
-    return page;
-  };
-
-  return {
-    browser,
-    id,
-    openSite: () => open(url),
-    openPage: (path) => open(`chrome-extension://${id}/${path}`),
-    workerStopped() {
-      const result = stopped;
-      stopped = false;
-      return result;
-    },
-    async close() {
-      await browser.close();
-      await new Promise<void>((done) => {
-        site.close(() => done());
-        site.closeAllConnections();
-      });
-    },
-  };
 }
 
 export interface LoadedInFirefox {
@@ -206,30 +249,20 @@ export interface LoadedInFirefox {
 /** Starts Firefox with the extension installed as a temporary add-on, as `about:debugging` does. */
 export async function loadInFirefox(executablePath: string, extension: string): Promise<LoadedInFirefox> {
   const browser = await puppeteer.launch({ browser: 'firefox', executablePath, headless: true });
-  await browser.installExtension(extension);
 
-  const site = createServer((_request, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/html' });
-    response.end('<!doctype html><title>A website</title><h1>A website</h1>');
+  return prepare(browser, async (site, close) => {
+    await browser.installExtension(extension);
+
+    return {
+      browser,
+      async openSite() {
+        const page = await browser.newPage();
+        await page.goto(site.url);
+        return page;
+      },
+      close,
+    };
   });
-  await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
-  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
-
-  return {
-    browser,
-    async openSite() {
-      const page = await browser.newPage();
-      await page.goto(url);
-      return page;
-    },
-    async close() {
-      await browser.close();
-      await new Promise<void>((done) => {
-        site.close(() => done());
-        site.closeAllConnections();
-      });
-    },
-  };
 }
 
 /** The text of an element, or `null` while it is not there, the page reloading included. */

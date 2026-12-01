@@ -19,7 +19,8 @@ export async function until(
 ): Promise<void> {
   const deadline = Date.now() + milliseconds;
 
-  while (!(await condition())) {
+  // The condition is on the clock as well: one that never settles would wait forever otherwise.
+  while (!(await withTimeout(Promise.resolve(condition()), what, Math.max(deadline - Date.now(), 1)))) {
     if (Date.now() > deadline) {
       throw new Error(`Timed out waiting for ${what}`);
     }
