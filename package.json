@@ -23,7 +23,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SimplifyJobs/webpack-ext-reloader.git"
+    "url": "git+https://github.com/rushilsrivastava/webpack-ext-reloader.git"
   },
   "scripts": {
     "clean": "node scripts/clean.mjs",
@@ -44,9 +44,9 @@
   "author": "Rubens Pinheiro Gonçalves Cavalcante",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/SimplifyJobs/webpack-ext-reloader/issues"
+    "url": "https://github.com/rushilsrivastava/webpack-ext-reloader/issues"
   },
-  "homepage": "https://github.com/SimplifyJobs/webpack-ext-reloader#readme",
+  "homepage": "https://github.com/rushilsrivastava/webpack-ext-reloader#readme",
   "keywords": [
     "webpack",
     "plugin",

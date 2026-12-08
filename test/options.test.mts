@@ -64,7 +64,7 @@ describe('resolveOptions', () => {
     assert.equal(entries!.get('shared'), 'background');
   });
 
-  // https://github.com/SimplifyJobs/webpack-ext-reloader/issues/622
+  // https://github.com/rushilsrivastava/webpack-ext-reloader/issues/622
   it('does not let the options of an instance leak into the next one', () => {
     const first = resolveOptions({ port: 9091, entries: { contentScript: ['cs-a', 'cs-b', 'cs-c'] } });
     const second = resolveOptions({ entries: { contentScript: ['cs-x'] } });
