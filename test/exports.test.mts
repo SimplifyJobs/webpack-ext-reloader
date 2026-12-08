@@ -13,7 +13,7 @@ import * as namespace from 'webpack-ext-reloader';
 
 const require = createRequire(import.meta.url);
 
-// https://github.com/SimplifyJobs/webpack-ext-reloader/issues/583
+// https://github.com/rushilsrivastava/webpack-ext-reloader/issues/583
 describe('the exports of the package', () => {
   it('are the plugin itself when required, as they always were', () => {
     const required = require('webpack-ext-reloader');

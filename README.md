@@ -10,8 +10,8 @@ A webpack plugin that reloads your browser extension as you edit it. Manifest V3
   <br>
 
 [![npm version](https://img.shields.io/npm/v/webpack-ext-reloader)](https://www.npmjs.com/package/webpack-ext-reloader)
-[![Test Status](https://github.com/SimplifyJobs/webpack-ext-reloader/workflows/tests/badge.svg)](https://github.com/SimplifyJobs/webpack-ext-reloader/actions?query=branch%3Amaster)
-[![Known Vulnerabilities](https://snyk.io/test/github/SimplifyJobs/webpack-ext-reloader/badge.svg)](https://snyk.io/test/github/SimplifyJobs/webpack-ext-reloader/)
+[![Test Status](https://github.com/rushilsrivastava/webpack-ext-reloader/workflows/tests/badge.svg)](https://github.com/rushilsrivastava/webpack-ext-reloader/actions?query=branch%3Amaster)
+[![Known Vulnerabilities](https://snyk.io/test/github/rushilsrivastava/webpack-ext-reloader/badge.svg)](https://snyk.io/test/github/rushilsrivastava/webpack-ext-reloader/)
 [![NPM Downloads](https://img.shields.io/npm/dt/webpack-ext-reloader.svg)](https://www.npmjs.com/package/webpack-ext-reloader)
 
 </div>
@@ -315,4 +315,4 @@ Before opening an **issue** or a **pull request**, please refer to the [contribu
 
 ## License
 
-This project is a fork of [rubenspgcavalcante/webpack-extension-reloader](https://github.com/rubenspgcavalcante/webpack-extension-reloader), which is licensed under the [MIT license](https://github.com/rubenspgcavalcante/webpack-extension-reloader/blob/master/LICENSE). All modifications made in this fork are also licensed under the [MIT license](https://github.com/SimplifyJobs/webpack-ext-reloader/blob/master/LICENSE).
+This project is a fork of [rubenspgcavalcante/webpack-extension-reloader](https://github.com/rubenspgcavalcante/webpack-extension-reloader), which is licensed under the [MIT license](https://github.com/rubenspgcavalcante/webpack-extension-reloader/blob/master/LICENSE). All modifications made in this fork are also licensed under the [MIT license](https://github.com/rushilsrivastava/webpack-ext-reloader/blob/master/LICENSE).
