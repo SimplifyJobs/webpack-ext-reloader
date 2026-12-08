@@ -1,6 +1,6 @@
 {
   "name": "webpack-ext-reloader",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": false,
   "description": "Reload WebExtensions as you edit them: a webpack plugin with Manifest V3 support.",
   "main": "dist/index.js",
